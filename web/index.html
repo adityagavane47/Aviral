@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aviral</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="#viewer">Aviral</a>
+  <nav class="tabs" aria-label="Pages">
+    <a href="#viewer" data-tab="viewer">Viewer</a>
+    <a href="#results" data-tab="results">Results</a>
+    <a href="#run" data-tab="run">Run</a>
+  </nav>
+  <label class="seq" id="seqWrap">
+    <span class="muted">Sequence</span>
+    <select id="seqPicker" aria-label="Sequence"></select>
+  </label>
+</header>
+
+<div id="banner" class="banner" role="alert" hidden>
+  Synthetic data. These images are made up to test the code. Do not read any numbers from them.
+</div>
+
+<main>
+
+<!-- Viewer -->
+<section id="tab-viewer" class="tab" hidden>
+  <p id="empty" class="empty" hidden>
+    No sequences yet. Make one on the Run page, or with <code>python -m aviral.export</code>.
+  </p>
+
+  <div id="viewerBody">
+    <div class="toolbar">
+      <p id="subtitle" class="muted subtitle"></p>
+      <div class="seg" id="modeSeg" role="radiogroup" aria-label="View mode">
+        <button role="radio" data-mode="side" aria-checked="true">Side by side</button>
+        <button role="radio" data-mode="swipe" aria-checked="false">Swipe</button>
+        <button role="radio" data-mode="diff" aria-checked="false">Difference</button>
+      </div>
+      <div class="seg" id="scaleSeg" role="radiogroup" aria-label="Colour scale">
+        <button role="radio" data-scale="colour" aria-checked="true">Infrared colour</button>
+        <button role="radio" data-scale="grey" aria-checked="false">Greyscale</button>
+      </div>
+      <label class="check" id="overlayWrap">
+        <input type="checkbox" id="overlayToggle"> <span>Artifact overlay</span>
+      </label>
+    </div>
+
+    <div id="viewers" class="viewers side">
+      <div class="head hA">
+        <select id="pickA" aria-label="Left viewer: method"></select>
+        <span class="temp" id="tempA" aria-live="off"></span>
+      </div>
+      <div class="head hB">
+        <select id="pickB" aria-label="Right viewer: method"></select>
+        <span class="temp" id="tempB" aria-live="off"></span>
+      </div>
+
+      <div class="stage sA">
+        <canvas id="cvA"></canvas>
+        <span class="badge" id="badgeA"></span>
+        <span class="cross" id="crossA" hidden></span>
+      </div>
+      <div class="stage sB">
+        <canvas id="cvB"></canvas>
+        <span class="badge" id="badgeB"></span>
+        <span class="cross" id="crossB" hidden></span>
+      </div>
+
+      <div class="stage sX">
+        <canvas id="cvX"></canvas>
+        <span class="badge left" id="badgeXA"></span>
+        <span class="badge right" id="badgeXB"></span>
+        <span class="cross" id="crossX" hidden></span>
+        <span class="chip" id="diffReadout" hidden></span>
+        <div class="divider" id="divider" role="slider" aria-label="Swipe divider" aria-valuemin="0"
+             aria-valuemax="100" aria-valuenow="50" tabindex="0"><span class="grip"></span></div>
+      </div>
+    </div>
+
+    <div class="bottom">
+    <div class="lower">
+    <div class="timeline">
+      <div class="controls">
+        <button id="prev" class="step" title="Previous frame (left arrow)" aria-label="Previous frame">&lsaquo;</button>
+        <button id="play" class="play" title="Play or pause (space)">Play</button>
+        <button id="next" class="step" title="Next frame (right arrow)" aria-label="Next frame">&rsaquo;</button>
+        <label class="speed"><span class="muted">Speed</span>
+          <select id="speed" aria-label="Speed">
+            <option value="0.5">0.5×</option><option value="1" selected>1×</option>
+            <option value="2">2×</option><option value="4">4×</option>
+          </select>
+        </label>
+        <div class="clock">
+          <span id="clockTime" class="time"></span>
+          <span id="clockDate" class="muted"></span>
+          <span id="clockFrame" class="muted"></span>
+        </div>
+      </div>
+      <div class="scrub" id="scrub" role="slider" tabindex="0" aria-label="Frame">
+        <div class="rail"></div>
+        <div class="ticks" id="ticks"></div>
+        <div class="playhead" id="playhead"></div>
+      </div>
+      <div class="scrub-foot">
+        <span class="muted" id="tStart"></span>
+        <span class="legend-inline muted">
+          <i class="dot real"></i> Real frame
+          <i class="dot gen"></i> Generated frame
+        </span>
+        <span class="muted" id="tEnd"></span>
+      </div>
+      <p class="muted loading" id="loading" hidden></p>
+    </div>
+
+    <div class="key">
+        <h2>Temperature</h2>
+        <canvas id="keyBar" width="512" height="1"></canvas>
+        <div class="key-ticks" id="keyTicks"></div>
+        <div id="diffKey" class="sub-key" hidden>
+          <h2 id="diffTitle">Difference</h2>
+          <canvas id="diffBar" width="256" height="1"></canvas>
+          <div class="key-ticks"><span style="left:0%">−20 K</span><span style="left:50%">0</span><span style="left:100%">+20 K</span></div>
+        </div>
+        <div id="ovKey" class="sub-key" hidden>
+          <h2>Artifact overlay</h2>
+          <p><i class="sw" id="sw1"></i> Classical optical flow is off by more than 5 K, Aviral is not</p>
+          <p><i class="sw" id="sw2"></i> Aviral is off by more than 5 K, classical optical flow is not</p>
+          <p class="muted" id="ovNote"></p>
+        </div>
+      </div>
+    </div>
+    <div class="scores">
+        <h2>Scores for this frame</h2>
+        <div id="scoreBody"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Results -->
+<section id="tab-results" class="tab wide" hidden>
+  <h1>Results</h1>
+  <div id="resultsBody"><p class="muted">Loading…</p></div>
+</section>
+
+<!-- Run -->
+<section id="tab-run" class="tab narrow" hidden>
+  <h1>Run on your own files</h1>
+  <p class="muted">Upload two or more satellite files (.nc or .h5), evenly spaced in time. Aviral generates the frames in
+    between. Files 30 minutes apart give 15 minute frames, or 7.5 minute frames with two passes.</p>
+
+  <label class="drop" id="drop">
+    <input type="file" id="fileInput" multiple accept=".nc,.h5">
+    <span id="dropText">Choose files, or drop them here</span>
+  </label>
+  <ul class="files" id="fileList"></ul>
+
+  <div class="row">
+    <span class="muted">Frame spacing</span>
+    <div class="seg" id="stepSeg" role="radiogroup" aria-label="Output frame spacing">
+      <button role="radio" data-step="15" aria-checked="true">15 min</button>
+      <button role="radio" data-step="7.5" aria-checked="false">7.5 min</button>
+    </div>
+    <button id="startRun" class="primary" disabled>Generate frames</button>
+  </div>
+
+  <div id="runStatus" class="run-status" hidden>
+    <p id="runMsg"></p>
+    <div class="bar"><div id="runBar"></div></div>
+    <p id="runActions" class="actions" hidden>
+      <button id="openResult" class="primary">Open in Viewer</button>
+      <a id="downloadNc" class="btn" href="#" download>Download .nc</a>
+    </p>
+  </div>
+</section>
+
+</main>
+<script src="app.js"></script>
+</body>
+</html>

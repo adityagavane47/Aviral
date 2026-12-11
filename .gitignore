@@ -1,0 +1,10 @@
+__pycache__/
+.pytest_cache/
+.venv/
+data/
+runs/
+outputs/
+# MOSDAC tool: config.json there holds a password
+mdapi/
+mosdac/
+config.json

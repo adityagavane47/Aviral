@@ -1,0 +1,17 @@
+# torch: on Windows with an NVIDIA GPU, install it first from https://pytorch.org
+torch>=2.3
+numpy
+scipy
+xarray
+netCDF4
+h5py
+opencv-python-headless
+scikit-image
+requests
+piq
+matplotlib
+fastapi
+uvicorn
+python-multipart
+pytest
+httpx
