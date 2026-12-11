@@ -39,6 +39,14 @@ Then open http://127.0.0.1:8000. Sequences saved in `outputs/sequences/` show up
 - **Channel** (INSAT-3DS sequences made from `.h5` files): the left viewer can show visible, water vapour, thermal IR 2
   or mid IR. These are real observations only. They are not interpolated, so between real frames the nearest real
   observation is shown and labelled as such.
+- **Download time-lapse** (Viewer): saves the sequence, with the method shown on the right, as an animated GIF with the
+  IST time and a "Real" / "AI-made" label on every frame. An MP4 button appears if `ffmpeg` is installed.
+- **Explore** (for people who are not scientists, all in plain words, times in IST):
+  - *Jumpy or smooth*: the satellite's own pictures next to Aviral's, playing in sync.
+  - *Spot the AI*: a five-round game, real satellite picture against AI-made picture of the same moment.
+  - *Your city*: pick Mumbai, Delhi, Kolkata, Chennai or Visakhapatnam; see the cloud-top temperature over it and one
+    plain sentence about it.
+  - *Watch the story*: a one-minute guided tour of the Cyclone Arnab sequence (arrow keys and Esc work).
 - **Results**: the accuracy table from `outputs/report/summary.json`.
 - **Run**: upload `.nc` or `.h5` files and make a new sequence.
 

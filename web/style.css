@@ -188,6 +188,8 @@ td.best { font-weight: 700; }
 tr.sel td:first-child { color: var(--accent); }
 .scores td { font-size: 14px; }
 
+.dl { margin-left: 2px; padding: 5px 9px; }
+
 /* storm chart */
 .storm { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px; }
 .storm-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -323,3 +325,6 @@ tr.ours td { background: rgba(255, 255, 255, 0.03); }
   .clock { margin-left: 0; width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .bar div { transition: none; } }
+
+/* keep the timeline controls on one row on laptop screens */
+@media (min-width: 821px) and (max-width: 1500px) { #clockFrame { display: none; } }

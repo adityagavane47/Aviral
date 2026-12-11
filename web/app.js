@@ -933,6 +933,28 @@ $('#openResult').onclick = async () => {
   location.hash = `#viewer/${run.seq}`;
 };
 
+/* ---------- download time-lapse ---------- */
+
+async function download(format) {
+  if (!S.m) return;
+  const btn = format === 'mp4' ? $('#dlMp4') : $('#dlGif'), label = btn.dataset.label || btn.textContent;
+  btn.dataset.label = label;
+  $$('.dl').forEach(b => b.disabled = true); btn.textContent = 'Making the video…'; let done = 'Saved';
+  try {
+    const r = await fetch(`/api/sequences/${encodeURIComponent(S.id)}/timelapse?track=${encodeURIComponent(S.b)}&format=${format}`);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    const url = URL.createObjectURL(await r.blob());
+    const a = el('a', { href: url, download: `${S.id}_${S.b}.${format}` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (e) { done = 'Could not save'; btn.title = e.message; console.error(e); }
+  btn.textContent = done; $$('.dl').forEach(b => b.disabled = false);
+  setTimeout(() => { btn.textContent = label; }, 2500);
+}
+$('#dlGif').onclick = () => download('gif');
+$('#dlMp4').onclick = () => download('mp4');
+api('/api/capabilities').then(c => { $('#dlMp4').hidden = !c.mp4; }).catch(() => {});
+
 /* ---------- start ---------- */
 renderFiles();
 route();

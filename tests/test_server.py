@@ -88,3 +88,62 @@ def test_geo_grid_is_downsampled_and_optional(client):
     assert g["lat"][0][0] is None and abs(g["lat"][1][0] - lat[8, 0]) < 1e-3
     assert abs(g["lon"][0][2] - lon[0, 16]) < 1e-3
     assert client.get("/api/sequences/seq-a").json()["has_geo"] is True
+
+
+def _tiny_sequence(root):
+    """A 3-frame sequence on disk: real, generated, real."""
+    import cv2
+    import numpy as np
+    d = root / "tl"
+    d.mkdir()
+    rng = np.random.default_rng(0)
+    for name in ("observed_000.png", "aviral_001.png", "observed_002.png"):
+        v = rng.integers(1, 256, (40, 60)).astype(np.uint8)
+        v[:5] = 0                                                       # a strip of "no data"
+        cv2.imwrite(str(d / name), v)
+    files = ["observed_000.png", "aviral_001.png", "observed_002.png"]
+    m = {"title": "T", "satellite": "GOES-19", "task": "interpolate", "synthetic": False, "width": 60, "height": 40,
+         "pixel_km": 4.0, "bt_min": 180.0, "bt_max": 330.0,
+         "times": ["2026-10-27T00:00:00+00:00", "2026-10-27T00:15:00+00:00", "2026-10-27T00:30:00+00:00"],
+         "kinds": ["observed", "interpolated", "observed"], "input_step_min": 30, "output_step_min": 15,
+         "tracks": {"aviral": {"label": "Aviral", "files": files, "scores": None},
+                    "inputs": {"label": "Input frames only", "files": ["observed_000.png"] * 2 + ["observed_002.png"], "scores": None}}}
+    (d / "manifest.json").write_text(json.dumps(m))
+    return d, m
+
+
+def test_ist_clock_and_labels():
+    from datetime import datetime, timezone
+    from aviral import timelapse
+    assert timelapse.ist_text(datetime(2026, 10, 27, 2, 45, tzinfo=timezone.utc), with_date=False) == "8:15 am IST"
+    assert timelapse.ist_text(datetime(2026, 10, 27, 18, 30, tzinfo=timezone.utc), with_date=False) == "12:00 am IST"
+    assert timelapse.frame_label("aviral", "interpolated") == "AI-made"
+    assert timelapse.frame_label("aviral", "observed") == "Real"
+    assert timelapse.frame_label("inputs", "interpolated") == "Real"
+    assert timelapse.frame_label("farneback", "interpolated") == "Computer-made"
+
+
+def test_timelapse_gif(client):
+    from PIL import Image
+    d, m = _tiny_sequence(server.OUT)
+    r = client.get("/api/sequences/tl/timelapse", params={"track": "aviral"})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/gif"
+    gif = d / "timelapse_aviral.gif"
+    with Image.open(gif) as im:
+        assert im.n_frames == 3 and im.size[0] == 60 and im.size[1] > 40      # the picture plus the text strip
+    assert client.get("/api/sequences/tl/timelapse", params={"track": "nope"}).status_code == 404
+    assert client.get("/api/sequences/tl/timelapse", params={"format": "avi"}).status_code == 400
+    from aviral import timelapse
+    if timelapse.ffmpeg_path() is None:
+        assert client.get("/api/sequences/tl/timelapse", params={"format": "mp4"}).status_code == 400
+    assert client.get("/api/capabilities").json() == {"mp4": timelapse.ffmpeg_path() is not None}
+
+
+def test_gif_shrinks_to_fit_the_size_limit(tmp_path):
+    from PIL import Image
+    from aviral import timelapse
+    d, m = _tiny_sequence(tmp_path)
+    small = timelapse.make_gif(d, m, "aviral", tmp_path / "a.gif", max_bytes=10**9, width=60)
+    tiny = timelapse.make_gif(d, m, "aviral", tmp_path / "b.gif", max_bytes=1, width=60, min_width=20)   # impossible limit: shrinks to the floor
+    with Image.open(small) as a, Image.open(tiny) as b:
+        assert a.size[0] == 60 and b.size[0] <= 38

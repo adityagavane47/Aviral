@@ -189,6 +189,40 @@ def get_stats(seq_id: str, track: str):
     return JSONResponse(_stats_cache[key], headers={"Cache-Control": "no-cache"})
 
 
+_video_lock = threading.Lock()                   # one video at a time
+
+
+@app.get("/api/capabilities")
+def capabilities():
+    from . import timelapse
+    return {"mp4": timelapse.ffmpeg_path() is not None}
+
+
+@app.get("/api/sequences/{seq_id}/timelapse")
+def get_timelapse(seq_id: str, track: str = "aviral", format: str = "gif"):
+    """An animated GIF (or MP4, if ffmpeg is installed) of one method's frames, with IST time and Real / AI-made labels."""
+    from . import timelapse
+    d = _sequence_dir(seq_id)
+    mf = d / "manifest.json"
+    m = json.loads(mf.read_text())
+    if track not in m["tracks"]:
+        raise HTTPException(404, "No such track")
+    if format not in ("gif", "mp4"):
+        raise HTTPException(400, "Choose gif or mp4")
+    if format == "mp4" and timelapse.ffmpeg_path() is None:
+        raise HTTPException(400, "MP4 needs ffmpeg, which is not installed on this machine. Use the GIF.")
+    out = d / f"timelapse_{track}.{format}"
+    with _video_lock:
+        if not out.is_file() or out.stat().st_mtime < mf.stat().st_mtime:
+            try:
+                (timelapse.make_gif if format == "gif" else timelapse.make_mp4)(d, m, track, out)
+            except Exception as e:
+                out.unlink(missing_ok=True)
+                raise HTTPException(500, f"Could not make the video: {e}")
+    return FileResponse(out, media_type="image/gif" if format == "gif" else "video/mp4",
+                        filename=f"{seq_id}_{track}.{format}", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/api/summary")
 def get_summary():
     p = REPORT / "summary.json"

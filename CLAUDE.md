@@ -25,6 +25,7 @@ The idea comes from a hackathon problem statement, but its requirements are not 
 | `aviral/metrics.py`, `aviral/evaluate.py` | Scores, plots, `report.html` |
 | `aviral/export.py` | Time-lapses for the dashboard (`outputs/sequences/<id>/`), incl. other INSAT channels |
 | `aviral/server.py`, `web/` | Dashboard (FastAPI + plain HTML/CSS/JS) |
+| `aviral/timelapse.py` | GIF / MP4 download of a sequence, with IST time and Real / AI-made labels |
 | `notebooks/train.ipynb` | Full run on Kaggle or Colab |
 
 ## Status
@@ -36,6 +37,9 @@ Storm chart: coldest cloud top and area colder than -60 C, computed by the serve
 Map: lat/lon lines and five cities from the sequence's own lat/lon grid (INSAT only; GOES has none).
 Other INSAT channels (visible, water vapour, TIR2, MIR) are saved for real frames only (`manifest.json` "channels") and
 are never interpolated: the model only handles thermal IR.
+Explore tab (`web/explore.js`) for non-scientists: jumpy vs smooth players, Spot the AI game, Your city, and a guided
+story of Cyclone Arnab. Plain words only: "AI-made picture" and "real satellite picture"; times in IST (UTC + 5:30).
+Viewer can download a GIF (`aviral/timelapse.py`, Pillow; MP4 only if ffmpeg exists, untested here).
 Not yet done: 7.5 min run, INSAT-3DR comparison, forecasting (untrained).
 Note: the network's scores can move in the 4th decimal between runs (floating point); cloud position error by up to 0.03 km.
 
