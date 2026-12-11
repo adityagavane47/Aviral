@@ -176,6 +176,7 @@
     <h1>Explore</h1>
     <div class="seg" id="exSeg" role="tablist" aria-label="Explore">
       <button role="tab" data-ex="smooth" aria-selected="true">Jumpy or smooth</button>
+      <button role="tab" data-ex="spot" aria-selected="false">Spot the AI</button>
     </div>
     <label class="seq" id="exSeqWrap"><span class="muted">Sequence</span>
       <select id="exSeq" aria-label="Sequence for Explore"></select></label>
@@ -202,6 +203,24 @@
       <label class="speed"><span class="muted">Speed</span>
         <select id="plSpeed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
       </label>
+    </div>
+  </div>
+
+  <div id="ex-spot" class="ex-pane" hidden>
+    <p class="intro">One of these two pictures was made by AI. The other is a real satellite picture of the same moment. Can you tell which?</p>
+    <div id="spotPlay">
+      <p class="round" id="spotRound"></p>
+      <div class="duel">
+        <button class="choice" id="choiceL" aria-label="Left picture"><canvas></canvas><span class="badge" hidden></span></button>
+        <button class="choice" id="choiceR" aria-label="Right picture"><canvas></canvas><span class="badge" hidden></span></button>
+      </div>
+      <p class="reveal" id="spotReveal" aria-live="polite">Click the picture you think was made by AI.</p>
+      <p><button id="spotNext" class="primary" hidden>Next round</button></p>
+    </div>
+    <div id="spotEnd" hidden>
+      <p class="verdict" id="spotScore"></p>
+      <p class="muted">If it's hard to tell, the AI is doing its job.</p>
+      <p><button id="spotAgain" class="primary">Play again</button></p>
     </div>
   </div>
 </section>

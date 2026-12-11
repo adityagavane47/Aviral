@@ -145,3 +145,92 @@ $('#exSeg').onclick = e => { const b = e.target.closest('button'); if (b) exSetP
 })();
 
 window.addEventListener('resize', () => { if (E.m && currentTab() === 'explore' && PANES[E.pane].resize) PANES[E.pane].resize(); });
+
+/* ---------- 2. Spot the AI ---------- */
+
+(() => {
+  const P = { usesSequence: false };
+  PANES.spot = P;
+  const ROUNDS = 5;
+  let G = null, busy = false;
+  const cache = {};                                         // sequence id -> manifest
+
+  // small seeded random generator: the same seed gives the same game, nothing is stored anywhere
+  function mulberry32(a) {
+    return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  async function pickRounds(rng) {
+    const pool = [];
+    for (const s of S.seqs.filter(s => s.has_truth && !s.synthetic)) {
+      try {
+        cache[s.id] = cache[s.id] || await api(`/api/sequences/${encodeURIComponent(s.id)}`);
+        const m = cache[s.id], ai = m.tracks.aviral;
+        if (!m.tracks.truth || !ai) continue;
+        m.kinds.forEach((k, i) => { if (k !== 'observed' && ai.scores && ai.scores[i]) pool.push({ id: s.id, i }); });
+      } catch (e) { /* skip this sequence */ }
+    }
+    const rounds = [];
+    while (rounds.length < ROUNDS && pool.length) {
+      const [r] = pool.splice(Math.floor(rng() * pool.length), 1);
+      rounds.push({ ...r, aiLeft: rng() < 0.5 });
+    }
+    return rounds;
+  }
+  async function start() {
+    const seed = (crypto.getRandomValues(new Uint32Array(1))[0]) >>> 0, rng = mulberry32(seed);
+    $('#spotEnd').hidden = true; $('#spotPlay').hidden = false;
+    $('#spotReveal').textContent = 'Getting pictures…'; $('#spotNext').hidden = true;
+    const rounds = await pickRounds(rng);
+    if (!rounds.length) { $('#spotReveal').textContent = 'The game needs a sequence with real hidden pictures to compare against. Make one with python -m aviral.export --window …'; return; }
+    G = { rounds, n: 0, score: 0, answered: false };
+    await showRound();
+  }
+  async function showRound() {
+    const r = G.rounds[G.n], m = cache[r.id];
+    G.answered = false; busy = true;
+    $('#spotRound').textContent = `Round ${G.n + 1} of ${G.rounds.length}`;
+    $('#spotReveal').textContent = 'Click the picture you think was made by AI.';
+    $('#spotNext').hidden = true;
+    const [truth, ai] = await Promise.all([loadVals(exTrackUrl(m, r.id, 'truth', r.i)), loadVals(exTrackUrl(m, r.id, 'aviral', r.i))]);
+    const lut = getLut('colour', m), left = r.aiLeft ? ai : truth, right = r.aiLeft ? truth : ai;
+    for (const [id, vals] of [['#choiceL', left], ['#choiceR', right]]) {
+      const b = $(id); b.disabled = false; b.classList.remove('chosen');
+      b.style.setProperty('--ar', `${m.width} / ${m.height}`); b.style.setProperty('--arn', m.width / m.height);
+      exPaint($('canvas', b), vals, lut, m);
+      $('.badge', b).hidden = true;
+    }
+    busy = false;
+  }
+  function answer(left) {
+    if (!G || G.answered || busy) return;
+    const r = G.rounds[G.n], m = cache[r.id], ok = left === r.aiLeft;
+    G.answered = true; if (ok) G.score++;
+    $('#choiceL').classList.toggle('chosen', left); $('#choiceR').classList.toggle('chosen', !left);
+    for (const [id, isAi] of [['#choiceL', r.aiLeft], ['#choiceR', !r.aiLeft]]) {
+      const b = $(id), badge = $('.badge', b); b.disabled = true;
+      badge.hidden = false; badge.textContent = isAi ? 'AI-made picture' : 'Real satellite picture'; badge.classList.toggle('gen', isAi);
+    }
+    const err = m.tracks.aviral.scores[r.i].rmse;               // 1 K of difference is 1 °C of difference
+    $('#spotReveal').textContent = `${ok ? 'You got it. ' : 'Not this time. '}This one was made by AI. Its typical error is ${err.toFixed(1)} °C.`;
+    const last = G.n === G.rounds.length - 1;
+    $('#spotNext').textContent = last ? 'See your score' : 'Next round'; $('#spotNext').hidden = false;
+    $('#spotNext').focus();
+  }
+  function next() {
+    if (!G || !G.answered) return;
+    if (G.n < G.rounds.length - 1) { G.n++; showRound(); return; }
+    $('#spotPlay').hidden = true; $('#spotEnd').hidden = false;
+    $('#spotScore').textContent = `You spotted the AI ${G.score} out of ${G.rounds.length} times`;
+    $('#spotAgain').focus();
+  }
+  $('#choiceL').onclick = () => answer(true);
+  $('#choiceR').onclick = () => answer(false);
+  $('#spotNext').onclick = next;
+  $('#spotAgain').onclick = () => start();
+  document.addEventListener('keydown', ev => {
+    if (currentTab() !== 'explore' || E.pane !== 'spot' || !G || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (!G.answered && ev.key === 'ArrowLeft') answer(true);
+    else if (!G.answered && ev.key === 'ArrowRight') answer(false);
+  });
+  P.show = () => { if (!G) start(); };
+})();
