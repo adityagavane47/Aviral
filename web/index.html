@@ -139,6 +139,18 @@
         <div id="scoreBody"></div>
       </div>
     </div>
+
+    <section class="storm" id="storm" aria-label="Storm chart">
+      <div class="storm-head">
+        <h2>Storm chart <span class="muted" id="stormFor"></span></h2>
+        <button id="stormToggle" aria-expanded="true">Hide</button>
+      </div>
+      <div class="storm-body" id="stormBody">
+        <div class="chart"><h3>Coldest cloud top (°C)</h3><svg id="chartCold" role="img" aria-label="Coldest cloud top over time"></svg></div>
+        <div class="chart"><h3>Area colder than −60 °C (km², approx.)</h3><svg id="chartArea" role="img" aria-label="Cold cloud area over time"></svg></div>
+        <p class="muted chart-note" id="stormNote" hidden></p>
+      </div>
+    </section>
   </div>
 </section>
 

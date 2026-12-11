@@ -38,3 +38,32 @@ def test_upload_accepts_only_nc_and_h5(client):
     assert client.post("/api/runs", files=[("files", ("b.nc", b"x"))], data={"step": "15"}).status_code == 400
     ok = [("files", ("a.nc", b"x")), ("files", ("b.nc", b"x"))]
     assert client.post("/api/runs", files=ok, data={"step": "9"}).status_code == 400
+
+
+def test_frame_stats():
+    import numpy as np
+    png = np.zeros((4, 4), np.uint8)               # 0 = no data
+    png[0, 0] = 1                                   # = bt_min = 180 K = -93.15 C
+    png[0, 1] = 255                                 # = bt_max = 330 K
+    png[1, :] = 100                                 # 180 + 99/254*150 = 238.46 K = -34.7 C: not cold enough
+    png[2, :2] = 40                                 # 180 + 39/254*150 = 203.0 K = -70.1 C: colder than -60 C
+    s = server.frame_stats(png, 180.0, 330.0, pixel_km=4.0)
+    assert abs(s["coldest_c"] - (-93.15)) < 0.06
+    assert s["area_km2"] == 3 * 16                  # the bt_min pixel and the two 40s
+    assert server.frame_stats(np.zeros((2, 2), np.uint8), 180.0, 330.0, 4.0) == {"coldest_c": None, "area_km2": None}
+
+
+def test_stats_endpoint_uses_saved_pngs(client):
+    import cv2
+    import numpy as np
+    d = server.OUT / "seq-a"
+    m = json.loads((d / "manifest.json").read_text())
+    m.update(bt_min=180.0, bt_max=330.0, pixel_km=4.0)
+    m["tracks"] = {"aviral": {"files": ["a_000.png", "a_001.png"]}}
+    (d / "manifest.json").write_text(json.dumps(m))
+    cv2.imwrite(str(d / "a_000.png"), np.full((3, 3), 255, np.uint8))
+    cv2.imwrite(str(d / "a_001.png"), np.full((3, 3), 1, np.uint8))
+    r = client.get("/api/sequences/seq-a/stats", params={"track": "aviral"}).json()
+    assert abs(r["coldest_c"][0] - 56.85) < 0.06 and abs(r["coldest_c"][1] + 93.15) < 0.06
+    assert r["area_km2"] == [0, 9 * 16]
+    assert client.get("/api/sequences/seq-a/stats", params={"track": "nope"}).status_code == 404

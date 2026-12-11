@@ -310,6 +310,101 @@ function updateScores() {
   table.append(body); box.append(table);
 }
 
+/* ---------- storm chart (right viewer's method) ---------- */
+
+const stats = { key: null, data: null };
+let stormOpen = (() => {
+  try { const v = localStorage.getItem('aviral.storm'); if (v) return v === 'open'; } catch (e) { /* no storage */ }
+  return window.innerHeight >= 900;           // on small screens it starts folded so the scores stay in view
+})();
+const SVGNS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+function niceTicks(lo, hi, n = 3) {
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const raw = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(f => f * mag).find(x => x >= raw) || 10 * mag;
+  const out = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi + 1e-9; t += step) out.push(Math.round(t * 1e6) / 1e6);
+  return out.length >= 2 ? out : [lo, hi];
+}
+function drawChart(svg, values, label, digits) {
+  const m = S.m, n = m.times.length, W = Math.max(200, svg.clientWidth || 300), H = 104;
+  const L = 52, R = 8, T = 6, B = 18, w = W - L - R, h = H - T - B;
+  svg.replaceChildren(); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const ok = values.filter(v => v != null);
+  if (!ok.length) return;
+  const ticks = niceTicks(Math.min(...ok), Math.max(...ok)), lo = Math.min(ticks[0], ...ok), hi = Math.max(ticks[ticks.length - 1], ...ok);
+  const X = i => L + (n > 1 ? i / (n - 1) : 0.5) * w, Y = v => T + (1 - (v - lo) / (hi - lo || 1)) * h;
+  ticks.forEach(t => {
+    svg.append(svgEl('line', { class: 'grid', x1: L, x2: W - R, y1: Y(t), y2: Y(t) }));
+    const tx = svgEl('text', { class: 'tick-label', x: L - 6, y: Y(t) + 4, 'text-anchor': 'end' });
+    tx.textContent = minus(Number(t).toLocaleString('en-US', { maximumFractionDigits: digits }));
+    svg.append(tx);
+  });
+  [0, n - 1].forEach((i, k) => {
+    const tx = svgEl('text', { class: 'tick-label', x: X(i), y: H - 3, 'text-anchor': k ? 'end' : 'start' });
+    tx.textContent = utc(m.times[i]).t; svg.append(tx);
+  });
+  let d = '';
+  values.forEach((v, i) => { d += v == null ? '' : `${d && values[i - 1] != null ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`; });
+  svg.append(svgEl('path', { class: 'line', d }));
+  svg.append(svgEl('line', { class: 'now', x1: X(S.i), x2: X(S.i), y1: T, y2: T + h }));
+  values.forEach((v, i) => {
+    if (v == null) return;
+    const real = m.kinds[i] === 'observed', c = svgEl('circle', { class: `pt ${real ? 'real' : 'gen'}`, cx: X(i), cy: Y(v), r: 3.5 });
+    const t = svgEl('title'); t.textContent = `${utc(m.times[i]).t}, ${real ? 'real' : 'generated'} frame: ${minus(Number(v).toLocaleString('en-US'))} ${label}`;
+    c.append(t); svg.append(c);
+  });
+  const v = values[S.i];
+  if (v != null) svg.append(svgEl('circle', { class: 'now-dot', cx: X(S.i), cy: Y(v), r: 6.5 }));
+  svg._x = i => X(i);
+}
+function updateChart() {
+  const box = $('#storm');
+  box.classList.toggle('closed', !stormOpen);
+  $('#viewerBody').classList.toggle('chart-open', stormOpen);
+  $('#stormToggle').textContent = stormOpen ? 'Hide' : 'Show';
+  $('#stormToggle').setAttribute('aria-expanded', String(stormOpen));
+  if (!S.m) return;
+  $('#stormFor').textContent = `for ${S.m.tracks[S.b].label}`;
+  const note = $('#stormNote');
+  if (!stormOpen) return;
+  if (!stats.data || stats.key !== `${S.id}|${S.b}`) {
+    note.hidden = false; note.textContent = stats.error || 'Loading storm numbers…';
+    ensureStats(); return;
+  }
+  note.hidden = true;
+  drawChart($('#chartCold'), stats.data.coldest_c, '°C', 0);
+  drawChart($('#chartArea'), stats.data.area_km2, 'km²', 0);
+}
+async function ensureStats() {
+  const key = `${S.id}|${S.b}`;
+  if (!S.m || stats.key === key || stats.loading === key) return;
+  stats.loading = key; stats.error = null;
+  try {
+    const d = await api(`/api/sequences/${encodeURIComponent(S.id)}/stats?track=${encodeURIComponent(S.b)}`);
+    if (`${S.id}|${S.b}` !== key) return;
+    stats.key = key; stats.data = d;
+  } catch (e) { stats.error = `Could not compute storm numbers: ${e.message}`; }
+  stats.loading = null;
+  updateChart();
+}
+['#chartCold', '#chartArea'].forEach(id => $(id).addEventListener('click', ev => {
+  const svg = ev.currentTarget;
+  if (!S.m || !svg._x) return;
+  const r = svg.getBoundingClientRect(), W = svg.viewBox.baseVal.width, x = (ev.clientX - r.left) * W / r.width;
+  let best = 0;
+  S.m.times.forEach((_, i) => { if (Math.abs(svg._x(i) - x) < Math.abs(svg._x(best) - x)) best = i; });
+  setPlaying(false); setFrame(best);
+}));
+$('#stormToggle').onclick = () => {
+  stormOpen = !stormOpen;
+  try { localStorage.setItem('aviral.storm', stormOpen ? 'open' : 'closed'); } catch (e) { /* ignore */ }
+  updateChart();
+};
+window.addEventListener('resize', () => { if (S.m && stormOpen) updateChart(); });
+
 /* ---------- timeline ---------- */
 
 function buildTimeline() {
@@ -334,7 +429,7 @@ function updateClock() {
 function setFrame(i) {
   const n = S.m.times.length;
   S.i = Math.min(n - 1, Math.max(0, i));
-  updateClock(); render();
+  updateClock(); updateChart(); render();
 }
 (() => {
   const sc = $('#scrub');
@@ -420,7 +515,7 @@ $('#overlayToggle').onchange = e => {
   render(); showLoading();
 };
 $('#pickA').onchange = e => { S.a = e.target.value; prefetch(S.a); render(); };
-$('#pickB').onchange = e => { S.b = e.target.value; prefetch(S.b); render(); };
+$('#pickB').onchange = e => { S.b = e.target.value; prefetch(S.b); updateChart(); render(); };
 
 /* ---------- sequences ---------- */
 
@@ -452,7 +547,8 @@ async function loadSequence(id) {
   S.overlay = S.overlay && overlayOk(); $('#overlayToggle').checked = S.overlay;
   $('#subtitle').textContent = [m.satellite, `${m.input_step_min} to ${m.output_step_min} min`, `${m.pixel_km} km pixels`,
     m.task === 'forecast' ? 'forecast' : null].filter(Boolean).join(' · ');
-  showBanner(); applyMode(); buildTimeline(); drawKeyBar(); drawDiffBar(); updateClock();
+  stats.key = stats.data = null;
+  showBanner(); applyMode(); buildTimeline(); drawKeyBar(); drawDiffBar(); updateClock(); updateChart();
   if (currentTab() === 'viewer') history.replaceState(null, '', `#viewer/${id}`);
   prefetch(S.a); prefetch(S.b);
   render();

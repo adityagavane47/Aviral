@@ -89,6 +89,53 @@ def get_file(seq_id: str, name: str):
     return FileResponse(path, headers={"Cache-Control": "no-cache"}, **kw)
 
 
+COLD_C = -60.0                                   # "cold cloud" threshold for the storm chart
+_stats_cache: dict[tuple, dict] = {}
+
+
+def frame_stats(png, bt_min, bt_max, pixel_km, cold_c=COLD_C):
+    """Storm numbers for one saved frame (8-bit: 0 = no data, 1..255 = bt_min..bt_max in kelvin).
+
+    Returns the coldest cloud top in degrees C and the area colder than `cold_c` in km2
+    (pixel count x pixel_km squared). Both are None when the frame has no data.
+    Values are quantised to (bt_max - bt_min) / 254 K, about 0.6 K, by the 8-bit PNG.
+    """
+    import numpy as np
+    png = np.asarray(png)
+    valid = png > 0
+    if not valid.any():
+        return {"coldest_c": None, "area_km2": None}
+    kelvin = bt_min + (png[valid].astype(np.float64) - 1) / 254 * (bt_max - bt_min)
+    return {"coldest_c": round(float(kelvin.min() - 273.15), 1),
+            "area_km2": int(round(np.count_nonzero(kelvin - 273.15 < cold_c) * pixel_km ** 2))}
+
+
+@app.get("/api/sequences/{seq_id}/stats")
+def get_stats(seq_id: str, track: str):
+    """Coldest cloud top and cold-cloud area for every frame of one track (computed once, then cached)."""
+    import cv2
+    d = _sequence_dir(seq_id)
+    mf = d / "manifest.json"
+    m = json.loads(mf.read_text())
+    if track not in m["tracks"]:
+        raise HTTPException(404, "No such track")
+    key = (seq_id, track, mf.stat().st_mtime_ns)
+    if key not in _stats_cache:
+        rows = []
+        for name in m["tracks"][track]["files"]:
+            if not FILE_RE.fullmatch(name):
+                raise HTTPException(500, "Bad file name in manifest")
+            img = cv2.imread(str(d / name), cv2.IMREAD_UNCHANGED)
+            if img is None:
+                raise HTTPException(500, f"Could not read {name}")
+            rows.append(frame_stats(img, m["bt_min"], m["bt_max"], m["pixel_km"]))
+        for old in [k for k in _stats_cache if k[:2] == key[:2]]:
+            _stats_cache.pop(old)
+        _stats_cache[key] = {"track": track, "cold_c": COLD_C,
+                             "coldest_c": [r["coldest_c"] for r in rows], "area_km2": [r["area_km2"] for r in rows]}
+    return JSONResponse(_stats_cache[key], headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/api/summary")
 def get_summary():
     p = REPORT / "summary.json"
