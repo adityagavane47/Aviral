@@ -228,7 +228,8 @@ def _run(job_id: str, tmp: Path, names: list[str], step: float):
         seq_id = f"run-{export.slug(frames[0].satellite)}-{frames[0].time:%Y%m%d-%H%M}-{uuid.uuid4().hex[:6]}"
         _update(job_id, state="running", message="Generating frames", progress=0.0)
         m = export.build(frames, OUT / seq_id, title, factor=factor,
-                         progress=lambda p: _update(job_id, progress=round(float(p), 3)))
+                         progress=lambda p: _update(job_id, progress=round(float(p), 3)),
+                         channel_paths={p.name: p for p in paths if p.suffix == ".h5"} or None)
         nc = "aviral.nc" if "aviral" in m["tracks"] else next(
             (t["nc"] for t in m["tracks"].values() if t.get("nc")), None)
         _update(job_id, state="done", message="Done", progress=1.0, sequence=seq_id, nc=nc,

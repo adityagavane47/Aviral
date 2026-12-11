@@ -42,6 +42,39 @@ def save_png(path, bt):
         raise OSError(f"Could not write {path}")
 
 
+def save_png_range(path, values, lo, hi):
+    """Like save_png, for any channel: 0 = no data, 1..255 = lo..hi (values outside the range are clipped)."""
+    v = np.clip(np.round((np.nan_to_num(values, nan=lo) - lo) / (hi - lo) * 254) + 1, 1, 255)
+    v[np.isnan(values)] = 0
+    if not cv2.imwrite(str(path), v.astype(np.uint8)):
+        raise OSError(f"Could not write {path}")
+
+
+def save_channels(tmp, seq, channel_paths):
+    """Other INSAT channels for the REAL frames of `seq` only (they are not interpolated). Returns manifest["channels"]."""
+    from .io import CHANNELS, insat_crop_box, read_insat_channel
+
+    out = {k: {"label": v[2], "unit": v[3], "min": v[4][0], "max": v[4][1], "files": [None] * len(seq)}
+           for k, v in CHANNELS.items()}
+    for i, f in enumerate(seq):
+        path = channel_paths.get(f.source) if f.kind == 0 else None
+        if path is None:
+            continue
+        box = insat_crop_box(path)
+        for key, (_, _, _, _, (lo, hi)) in CHANNELS.items():
+            try:
+                arr = read_insat_channel(path, key, box=box)
+                if arr.shape != f.bt.shape:
+                    raise ValueError(f"shape {arr.shape} differs from the thermal image {f.bt.shape}")
+            except Exception as e:  # one bad channel must not lose the whole run
+                print(f"Skipping {key} for {path.name}: {e}")
+                continue
+            fn = f"ch_{key}_{i:03d}.png"
+            save_png_range(tmp / fn, arr, lo, hi)
+            out[key]["files"][i] = fn
+    return {k: v for k, v in out.items() if any(v["files"])}
+
+
 def window_frames(folder, hours=None):
     w = Window(Path(folder))
     return [Frame(unpack(np.asarray(w.bt[i])), t, w.meta["satellite"], w.meta["pixel_km"], source=w.name)
@@ -64,8 +97,13 @@ def available_methods(task="interpolate"):
     return (["aviral"] if CKPT[task].exists() else []) + names
 
 
-def build(frames, out_dir, title, factor=2, gap=None, methods=None, weights=None, forecast=0, progress=None):
-    """Write PNG frames, result .nc files and manifest.json for one sequence."""
+def build(frames, out_dir, title, factor=2, gap=None, methods=None, weights=None, forecast=0, progress=None,
+          channel_paths=None):
+    """Write PNG frames, result .nc files and manifest.json for one sequence.
+
+    channel_paths: {file name: path} of INSAT L1B .h5 inputs. If given, the other channels (visible, water vapour,
+    TIR2, MIR) are saved for the real frames and listed in manifest["channels"].
+    """
     task = "forecast" if forecast else "interpolate"
     methods = methods or available_methods(task)
     truth = None
@@ -133,12 +171,15 @@ def build(frames, out_dir, title, factor=2, gap=None, methods=None, weights=None
     tracks["inputs"] = {"label": "Input frames only", "files": files, "scores": None}
 
     h, w = inputs[0].bt.shape
+    channels = save_channels(tmp, seq, channel_paths) if channel_paths else {}
     manifest = {"title": title, "task": task, "satellite": inputs[0].satellite, "pixel_km": inputs[0].pixel_km,
                 "synthetic": "SYNTHETIC" in inputs[0].satellite, "height": h, "width": w,
                 "bt_min": BT_MIN, "bt_max": BT_MAX, "times": [t.isoformat() for t in times],
                 "kinds": [KIND_NAMES[k] for k in kinds],
                 "input_step_min": (inputs[1].time - inputs[0].time).total_seconds() / 60,
                 "output_step_min": (times[1] - times[0]).total_seconds() / 60, "tracks": tracks}
+    if channels:
+        manifest["channels"] = channels
     (tmp / "manifest.json").write_text(json.dumps(manifest))
     shutil.rmtree(out_dir, ignore_errors=True)
     tmp.rename(out_dir)
@@ -159,10 +200,12 @@ def main():
     ap.add_argument("--weights", type=Path)
     ap.add_argument("--out", type=Path, default=OUT)
     a = ap.parse_args()
-    frames = (window_frames(a.window, a.hours) if a.window else
-              read_sequence(sorted({p for pat in a.inputs for p in (glob(pat) or [pat])})))
+    paths = [] if a.window else sorted({p for pat in a.inputs for p in (glob(pat) or [pat])})
+    frames = window_frames(a.window, a.hours) if a.window else read_sequence(paths)
+    h5 = {Path(p).name: Path(p) for p in paths if p.lower().endswith((".h5", ".hdf5"))}
     title = a.title or f"{frames[0].satellite}, {frames[0].time:%d %b %Y %H:%M} UTC"
-    m = build(frames, a.out / slug(title), title, a.factor, a.gap, a.methods, a.weights, a.forecast)
+    m = build(frames, a.out / slug(title), title, a.factor, a.gap, a.methods, a.weights, a.forecast,
+              channel_paths=h5 or None)
     print(f"{title}: {len(m['times'])} frames, {m['kinds'].count(KIND_NAMES[INTERPOLATED])} interpolated. "
           f"Saved {a.out / slug(title)}")
 

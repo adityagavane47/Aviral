@@ -122,3 +122,42 @@ def test_metrics():
 def test_pack():
     x = np.array([[np.nan, 182.34, 329.99]], np.float32)
     np.testing.assert_allclose(unpack(pack(x)), x, atol=0.006)
+
+
+def test_insat_other_channels(tmp_path):
+    """Stand-in L1B file: VIS is 4x finer than TIR1; every channel lands on the TIR1 India crop."""
+    from aviral.io import CHANNELS, insat_crop_box, read_insat_channel
+    p = tmp_path / "3SIMG_19JUN2026_0030_L1B_STD_V01R00.h5"
+    lat, lon = np.meshgrid(np.linspace(60, -60, 120), np.linspace(20, 140, 130), indexing="ij")
+    with h5py.File(p, "w") as f:
+        for n, v in (("Latitude", lat), ("Longitude", lon)):
+            f[n] = np.round(v * 100).astype(np.int16)
+            f[n].attrs["scale_factor"] = np.array([0.01], np.float32)
+        for name in ("TIR1", "TIR2", "MIR", "WV"):
+            counts = np.full((1, 120, 130), 500, np.uint16)
+            counts[0, 50, 60] = 1023                                       # fill value
+            f[f"IMG_{name}"] = counts
+            f[f"IMG_{name}"].attrs["_FillValue"] = np.array([1023], np.uint16)
+            f[f"IMG_{name}_TEMP"] = np.linspace(340, 180, 1024).astype(np.float32)
+    box = insat_crop_box(p)
+    r0, c0 = box[0].start, box[1].start
+    with h5py.File(p, "a") as f:                                           # VIS: 4x finer, added once the crop is known
+        vis = np.full((1, 480, 520), 200, np.uint16)
+        vis[0, 4 * (r0 + 1):4 * (r0 + 2), 4 * (c0 + 2):4 * (c0 + 3)] = 0   # a whole 4x4 block of fill values
+        vis[0, 4 * (r0 + 3) + 1, 4 * (c0 + 3) + 1] = 0                     # one bad pixel in another block
+        f["IMG_VIS"] = vis
+        f["IMG_VIS"].attrs["_FillValue"] = np.array([0], np.uint16)
+        f["IMG_VIS_ALBEDO"] = np.linspace(0, 100, 1024).astype(np.float32)  # this table has no fill value
+    ref = read_insat(p)
+    for key in CHANNELS:
+        a = read_insat_channel(p, key)
+        assert a.shape == ref.bt.shape and a.dtype == np.float32
+        np.testing.assert_array_equal(a, read_insat_channel(p, key, box=box))
+    wv = read_insat_channel(p, "wv")
+    np.testing.assert_array_equal(np.isnan(wv), np.isnan(ref.bt))          # same fill value, same crop
+    assert np.nanmax(wv) == pytest.approx(340 - 160 * 500 / 1023, abs=0.01)
+    v = read_insat_channel(p, "vis")
+    albedo = 100 * 200 / 1023
+    assert np.isnan(v[1, 2]) and np.isnan(v).sum() == 1                    # only the all-fill block is missing
+    assert v[3, 3] == pytest.approx(albedo, abs=0.01)                      # the single bad pixel is ignored
+    assert v[0, 0] == pytest.approx(albedo, abs=0.01)

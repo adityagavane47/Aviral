@@ -92,6 +92,9 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .head select { min-width: 0; max-width: 100%; }
+.picks { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: wrap; }
+.chan { display: inline-flex; align-items: center; gap: 6px; }
+#modeSeg button:disabled { opacity: 0.4; }
 .temp { font-size: 15px; white-space: nowrap; min-height: 1.45em; }
 
 .stage {
@@ -130,6 +133,8 @@ button:disabled { opacity: 0.45; cursor: default; }
 .viewers.swipe .sX canvas { cursor: crosshair; }
 
 #viewerBody.chart-open .viewers { --chrome: 535px; }
+#viewerBody.chan-on .viewers { --chrome: 430px; }
+#viewerBody.chart-open.chan-on .viewers { --chrome: 585px; }
 
 /* timeline */
 .timeline { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 12px; }

@@ -9,7 +9,7 @@ const GENERATED = new Set(['aviral', 'rife', 'farneback', 'linear', 'persistence
 
 const S = {
   seqs: [], id: null, m: null, i: 0, playing: false, speed: 1,
-  mode: 'side', scale: 'colour', overlay: false, map: false, a: null, b: null, split: 0.5, hover: null,
+  mode: 'side', scale: 'colour', overlay: false, map: false, channel: 'tir1', a: null, b: null, split: 0.5, hover: null,
 };
 const cur = { a: null, b: null };     // raw 8-bit values of the frame on screen
 let renderToken = 0;
@@ -94,9 +94,8 @@ function loadVals(url) {
 }
 const trackUrl = (key, i) => fileUrl(S.m.tracks[key].files[i]);
 
-async function prefetch(key) {
-  if (!S.m || !key || !S.m.tracks[key]) return;
-  const id = S.id, files = S.m.tracks[key].files.map((_, i) => trackUrl(key, i));
+async function prefetchUrls(files) {
+  const id = S.id;
   let next = 0;
   const worker = async () => {
     while (next < files.length && S.id === id) {
@@ -108,21 +107,96 @@ async function prefetch(key) {
   await Promise.all([worker(), worker(), worker()]);
   showLoading();
 }
+async function prefetch(key) {
+  if (!S.m || !key || !S.m.tracks[key]) return;
+  return prefetchUrls(S.m.tracks[key].files.map((_, i) => trackUrl(key, i)));
+}
+function prefetchLeft() {
+  if (chanActive()) prefetchUrls(S.m.channels[S.channel].files.filter(Boolean).map(fileUrl)); else prefetch(S.a);
+}
+// every image the screen needs for frame i
+function urlsFor(i) {
+  const u = [leftSource(i).url, trackUrl(S.b, i)];
+  if (S.overlay && overlayOk() && !chanActive()) u.push(trackUrl('truth', i), trackUrl('aviral', i), trackUrl('farneback', i));
+  return [...new Set(u)];
+}
 function showLoading() {
   if (!S.m) return;
-  const keys = [...new Set([S.a, S.b, ...(S.overlay ? ['truth', 'aviral', 'farneback'] : [])])].filter(k => S.m.tracks[k]);
+  const keys = [...new Set([chanActive() ? null : S.a, S.b, ...(S.overlay && !chanActive() ? ['truth', 'aviral', 'farneback'] : [])])].filter(k => k && S.m.tracks[k]);
   const all = keys.flatMap(k => S.m.tracks[k].files.map((_, i) => trackUrl(k, i)));
+  if (chanActive()) all.push(...S.m.channels[S.channel].files.filter(Boolean).map(fileUrl));
   const n = all.filter(u => loaded.has(u)).length;
   const box = $('#loading');
   box.hidden = n >= all.length;
   box.textContent = `Loading frames ${n} of ${all.length}`;
 }
-function neededKeys() {
-  const keys = [S.a, S.b];
-  if (S.overlay && overlayOk()) keys.push('truth', 'aviral', 'farneback');
-  return [...new Set(keys)];
+const frameReady = i => urlsFor(i).every(u => loaded.has(u));
+
+/* ---------- other satellite channels (left viewer only; not interpolated) ---------- */
+
+const chanActive = () => !!(S.m && S.m.channels && S.channel !== 'tir1' && S.m.channels[S.channel]);
+// The real observation closest in time to frame i (the earlier one if two are equally close).
+function nearestReal(ch, i) {
+  const t = S.tms; let best = -1, bd = Infinity;
+  ch.files.forEach((f, j) => { if (f && Math.abs(t[j] - t[i]) < bd) { bd = Math.abs(t[j] - t[i]); best = j; } });
+  return best;
 }
-const frameReady = i => neededKeys().every(k => loaded.has(trackUrl(k, i)));
+function leftSource(i) {
+  const m = S.m;
+  if (!chanActive()) return { url: trackUrl(S.a, i), lo: m.bt_min, hi: m.bt_max, key: null, j: i };
+  const ch = m.channels[S.channel], j = nearestReal(ch, i);
+  return { url: fileUrl(ch.files[j]), lo: ch.min, hi: ch.max, key: S.channel, ch, j };
+}
+const WV_STOPS = [[0, [10, 22, 60]], [0.4, [30, 80, 170]], [0.75, [120, 175, 235]], [1, [250, 252, 255]]];
+// Colour of value x (kelvin, or albedo % for visible) in channel `key`.
+function channelColour(key, x, lo, hi) {
+  if (key === 'vis') { const t = Math.min(1, Math.max(0, x / 100)); const g = Math.round(8 + 247 * Math.pow(t, 0.7)); return [g, g, g]; }
+  if (key === 'wv') {                                   // warm = dry = dark blue, cold = moist = white
+    const t = Math.min(1, Math.max(0, (hi - x) / (hi - lo)));
+    for (let i = 1; i < WV_STOPS.length; i++) if (t <= WV_STOPS[i][0]) {
+      const [t0, c0] = WV_STOPS[i - 1], [t1, c1] = WV_STOPS[i]; return lerp(c0, c1, (t - t0) / (t1 - t0));
+    }
+    return WV_STOPS[WV_STOPS.length - 1][1];
+  }
+  return colourAt(x, S.scale);                          // TIR2 and MIR use the infrared scale
+}
+function lutFor(src) {
+  if (!src.ch) return getLut(S.scale, S.m);
+  const k = `ch${src.key}${src.lo}${src.hi}${S.scale}`;
+  if (!lutCache[k]) {
+    const l = new Uint32Array(256); l[0] = pack(NODATA);
+    for (let v = 1; v < 256; v++) l[v] = pack(channelColour(src.key, src.lo + (v - 1) / 254 * (src.hi - src.lo), src.lo, src.hi));
+    lutCache[k] = l;
+  }
+  return lutCache[k];
+}
+function drawChannelKey() {
+  const on = chanActive();
+  $('#chKey').hidden = !on;
+  $('#viewerBody').classList.toggle('chan-on', on);
+  if (!on) return;
+  const ch = S.m.channels[S.channel], c = $('#chBar'), ctx = c.getContext('2d'), img = ctx.createImageData(c.width, 1), px = new Uint32Array(img.data.buffer);
+  const pct = S.channel === 'vis', lo = ch.min, hi = ch.max;
+  for (let x = 0; x < c.width; x++) px[x] = pack(channelColour(S.channel, lo + (x + 0.5) / c.width * (hi - lo), lo, hi));
+  ctx.putImageData(img, 0, 0);
+  $('#chTitle').textContent = `Left viewer: ${ch.label} (${pct ? '%' : '°C'})`;
+  const a = pct ? lo : lo - K0, b = pct ? hi : hi - K0, box = $('#chTicks'), step = pct ? 20 : 20;
+  box.replaceChildren();
+  for (let t = Math.ceil(a / step) * step; t <= b; t += step) box.append(el('span', { textContent: minus(String(t)), style: `left:${(t - a) / (b - a) * 100}%` }));
+}
+function fillChannels() {
+  const m = S.m, wrap = $('#chanWrap'), pick = $('#pickChannel');
+  const keys = ['vis', 'wv', 'tir2', 'mir'].filter(k => m.channels && m.channels[k]);
+  wrap.hidden = !keys.length;
+  pick.replaceChildren(el('option', { value: 'tir1', textContent: 'Thermal IR' }), ...keys.map(k => el('option', { value: k, textContent: m.channels[k].label })));
+  if (!keys.includes(S.channel)) S.channel = 'tir1';
+  pick.value = S.channel;
+}
+$('#pickChannel').onchange = e => {
+  S.channel = e.target.value;
+  if (chanActive() && S.mode === 'diff') S.mode = 'side';      // a difference between different channels means nothing
+  applyMode(); drawChannelKey(); prefetchLeft(); showLoading();
+};
 
 /* ---------- drawing ---------- */
 
@@ -135,7 +209,7 @@ function overlayOk() {
 }
 async function overlayMask(i) {
   const m = S.m;
-  if (!S.overlay || !overlayOk() || m.kinds[i] === 'observed') return null;
+  if (!S.overlay || !overlayOk() || chanActive() || m.kinds[i] === 'observed') return null;
   const [tr, av, fb] = await Promise.all(['truth', 'aviral', 'farneback'].map(k => loadVals(trackUrl(k, i))));
   const thr = 5 / ((m.bt_max - m.bt_min) / 254), mask = new Uint8Array(tr.length);
   for (let p = 0; p < tr.length; p++) {
@@ -158,11 +232,12 @@ async function render() {
   if (!m) return;
   const token = ++renderToken, i = S.i;
   let a, b, mask;
+  const srcA = leftSource(i);
   try {
-    [a, b, mask] = await Promise.all([loadVals(trackUrl(S.a, i)), loadVals(trackUrl(S.b, i)), overlayMask(i)]);
+    [a, b, mask] = await Promise.all([loadVals(srcA.url), loadVals(trackUrl(S.b, i)), overlayMask(i)]);
   } catch (e) { $('#loading').hidden = false; $('#loading').textContent = e.message; return; }
   if (token !== renderToken) return;
-  cur.a = a; cur.b = b;
+  cur.a = a; cur.b = b; cur.srcA = srcA;
 
   if (S.mode === 'diff') {
     const l = getDiffLut(m), img = new ImageData(m.width, m.height), px = new Uint32Array(img.data.buffer), nd = pack(NODATA);
@@ -170,11 +245,11 @@ async function render() {
     cvX.getContext('2d').putImageData(img, 0, 0);
   } else {
     const lut = getLut(S.scale, m);
-    paint(offA, a, lut, mask); paint(offB, b, lut, mask);
+    paint(offA, a, lutFor(srcA), mask); paint(offB, b, lut, mask);
     if (S.mode === 'side') { cvA.getContext('2d').drawImage(offA, 0, 0); cvB.getContext('2d').drawImage(offB, 0, 0); }
     else drawSwipe();
   }
-  updateBadges(); updateScores(); updateLegends(mask); drawMaps();
+  updateBadges(); updateScores(); updateLegends(mask); drawChannelKey(); drawMaps();
   if (S.hover) updateHover();
 }
 
@@ -198,7 +273,10 @@ function badgeFor(key, i) {
 }
 function updateBadges() {
   for (const [ids, key] of [[['badgeA', 'badgeXA'], S.a], [['badgeB', 'badgeXB'], S.b]]) {
-    const b = badgeFor(key, S.i);
+    let b = badgeFor(key, S.i);
+    if (key === S.a && chanActive()) {      // other channels are never generated
+      b = { text: leftSource(S.i).j === S.i ? 'Real observation' : 'Nearest real observation, not interpolated', gen: false };
+    }
     ids.forEach(id => { const e = $('#' + id); e.textContent = b.text; e.classList.toggle('gen', b.gen); });
   }
 }
@@ -324,10 +402,12 @@ function pixelAt(ev, node) {
   const x = Math.floor((ev.clientX - r.left - ox) / sc), y = Math.floor((ev.clientY - r.top - oy) / sc);
   return (x < 0 || y < 0 || x >= m.width || y >= m.height) ? null : { x, y };
 }
-function tempText(vals, p) {
+function tempText(vals, p, src = { lo: S.m.bt_min, hi: S.m.bt_max, key: null }) {
   const v = vals && vals[p.y * S.m.width + p.x];
   if (v === undefined) return '';
-  return v === 0 ? 'No data' : `${minus((S.m.bt_min + (v - 1) / 254 * (S.m.bt_max - S.m.bt_min) - K0).toFixed(1))} °C`;
+  if (v === 0) return 'No data';
+  const x = src.lo + (v - 1) / 254 * (src.hi - src.lo);
+  return src.key === 'vis' ? `${x.toFixed(1)} %` : `${minus((x - K0).toFixed(1))} °C`;
 }
 function placeCross(cross, canvas, p) {
   const m = S.m, r = canvas.getBoundingClientRect(), sc = Math.min(r.width / m.width, r.height / m.height);
@@ -339,7 +419,7 @@ function updateHover() {
   const p = S.hover;
   if (!p) { $$('.cross').forEach(c => c.hidden = true); ['tempA', 'tempB'].forEach(id => $('#' + id).textContent = ''); $('#diffReadout').hidden = true; return; }
   const ll = latLonText(latLonAt(p)), sep = ll ? ' · ' : '';
-  $('#tempA').textContent = tempText(cur.a, p) + sep + ll;
+  $('#tempA').textContent = tempText(cur.a, p, cur.srcA) + sep + ll;
   $('#tempB').textContent = tempText(cur.b, p) + sep + ll;
   if (S.mode === 'side') { placeCross($('#crossA'), cvA, p); placeCross($('#crossB'), cvB, p); }
   else placeCross($('#crossX'), cvX, p);
@@ -570,7 +650,7 @@ function loop(ts) {
   const period = 1000 / (FPS * S.speed);
   if (acc >= period) {
     const next = (S.i + 1) % S.m.times.length;
-    if (frameReady(next)) { acc = 0; setFrame(next); } else { acc = period; neededKeys().forEach(k => loadVals(trackUrl(k, next)).catch(() => {})); }
+    if (frameReady(next)) { acc = 0; setFrame(next); } else { acc = period; urlsFor(next).forEach(u => loadVals(u).catch(() => {})); }
   }
   requestAnimationFrame(loop);
 }
@@ -609,9 +689,14 @@ function applyMode() {
   v.classList.toggle('swipe', S.mode === 'swipe');
   v.classList.toggle('diff', S.mode === 'diff');
   setSeg($('#modeSeg'), 'mode', S.mode);
-  const noOv = S.mode === 'diff' || !overlayOk();
+  const ch = chanActive();
+  $('#modeSeg [data-mode=diff]').disabled = ch;
+  $('#modeSeg [data-mode=diff]').title = ch ? 'Difference needs thermal infrared on the left' : '';
+  $('#pickA').disabled = ch;
+  const noOv = S.mode === 'diff' || !overlayOk() || ch;
   $('#overlayToggle').disabled = noOv; $('#overlayWrap').classList.toggle('off', noOv);
   $('#overlayWrap').title = !overlayOk() ? 'Needs real frames, Aviral and classical optical flow in this sequence'
+    : ch ? 'The overlay works with thermal infrared on the left'
     : S.mode === 'diff' ? 'Switch to side by side or swipe to use the overlay' : 'Highlights where Aviral and classical optical flow differ from the real frame by more than 5 K';
   $('#viewers').style.setProperty('--ar', S.m ? `${S.m.width} / ${S.m.height}` : '5 / 3');
   $('#viewers').style.setProperty('--arn', S.m ? S.m.width / S.m.height : 1.667);
@@ -651,7 +736,8 @@ async function loadSequence(id) {
   const m = await api(`/api/sequences/${encodeURIComponent(id)}`);
   setPlaying(false);
   frameCache.clear(); loaded.clear();
-  S.id = id; S.m = m; S.i = 0; S.hover = null;
+  S.id = id; S.m = m; S.i = 0; S.hover = null; S.tms = m.times.map(t => Date.parse(t));
+  fillChannels();
   $('#seqPicker').value = id;
   const keys = trackKeys(m);
   if (!(S.a && m.tracks[S.a])) S.a = m.tracks.truth ? 'truth' : 'inputs';
@@ -666,7 +752,7 @@ async function loadSequence(id) {
   if (m.has_geo) api(`/api/sequences/${encodeURIComponent(id)}/geo`).then(g => { if (S.id === id) { geo = buildGeo(g); drawMaps(); } }).catch(console.error);
   showBanner(); applyMode(); buildTimeline(); drawKeyBar(); drawDiffBar(); updateClock(); updateChart();
   if (currentTab() === 'viewer') history.replaceState(null, '', `#viewer/${id}`);
-  prefetch(S.a); prefetch(S.b);
+  prefetchLeft(); prefetch(S.b);
   render();
 }
 $('#seqPicker').onchange = e => loadSequence(e.target.value).catch(console.error);

@@ -55,7 +55,11 @@
 
     <div id="viewers" class="viewers side">
       <div class="head hA">
-        <select id="pickA" aria-label="Left viewer: method"></select>
+        <div class="picks">
+          <select id="pickA" aria-label="Left viewer: method"></select>
+          <label class="chan" id="chanWrap" hidden><span class="muted">Channel</span>
+            <select id="pickChannel" aria-label="Left viewer: satellite channel"></select></label>
+        </div>
         <span class="temp" id="tempA" aria-live="off"></span>
       </div>
       <div class="head hB">
@@ -127,6 +131,11 @@
         <h2>Temperature</h2>
         <canvas id="keyBar" width="512" height="1"></canvas>
         <div class="key-ticks" id="keyTicks"></div>
+        <div id="chKey" class="sub-key" hidden>
+          <h2 id="chTitle"></h2>
+          <canvas id="chBar" width="512" height="1"></canvas>
+          <div class="key-ticks" id="chTicks"></div>
+        </div>
         <div id="diffKey" class="sub-key" hidden>
           <h2 id="diffTitle">Difference</h2>
           <canvas id="diffBar" width="256" height="1"></canvas>

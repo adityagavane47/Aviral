@@ -29,9 +29,18 @@ Before training is done, add `--method rife` to `infer` to use the public weight
 ```
 python -m aviral.server
 ```
-Then open http://127.0.0.1:8000. The Viewer plays real and generated frames side by side, Results shows the accuracy
-table, and Run makes a new time-lapse from your own `.nc` or `.h5` files. Sequences saved in `outputs/sequences/`
-show up in the picker by themselves.
+Then open http://127.0.0.1:8000. Sequences saved in `outputs/sequences/` show up in the picker by themselves.
+
+- **Viewer**: real and generated frames side by side (or swipe, or a difference map), one shared timeline, scores for the
+  current frame, and a storm chart (coldest cloud top and area colder than -60 C) for the method in the right viewer.
+  The chart starts folded on short screens; use its Show button.
+- **Map** (INSAT sequences, which carry latitude and longitude): 5 degree lines, degree labels and five cities, placed
+  from the file's own lat/lon grid. Hovering also shows latitude and longitude.
+- **Channel** (INSAT-3DS sequences made from `.h5` files): the left viewer can show visible, water vapour, thermal IR 2
+  or mid IR. These are real observations only. They are not interpolated, so between real frames the nearest real
+  observation is shown and labelled as such.
+- **Results**: the accuracy table from `outputs/report/summary.json`.
+- **Run**: upload `.nc` or `.h5` files and make a new sequence.
 
 ## Data
 - GOES-19 ABI channel 13: NOAA Open Data on AWS (no account)

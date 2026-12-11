@@ -23,12 +23,21 @@ The idea comes from a hackathon problem statement, but its requirements are not 
 | `aviral/train.py` | Fine-tuning; `--resume`, `--max-minutes` |
 | `aviral/infer.py` | Files in, denser `.nc` out; also the comparison methods |
 | `aviral/metrics.py`, `aviral/evaluate.py` | Scores, plots, `report.html` |
-| `aviral/export.py` | Time-lapses for the dashboard (`outputs/sequences/<id>/`) |
+| `aviral/export.py` | Time-lapses for the dashboard (`outputs/sequences/<id>/`), incl. other INSAT channels |
+| `aviral/server.py`, `web/` | Dashboard (FastAPI + plain HTML/CSS/JS) |
 | `notebooks/train.ipynb` | Full run on Kaggle or Colab |
 
 ## Status
-Done and tested on synthetic data: everything above.
-Not yet run on real data: GOES download, GPU training, real INSAT files.
+Done and tested: everything in Layout. Trained on GOES-19 and scored on real hidden frames (`outputs/report/`).
+Dashboard (`aviral/server.py`, `web/`) works: Viewer (swipe, difference, artifact overlay, storm chart, map, channel
+picker), Results, Run. Run on real INSAT-3DS L1B files: cyclone time-lapse and a 60 to 30 min accuracy test
+(`outputs/sequences/insat-3ds-*`).
+Storm chart: coldest cloud top and area colder than -60 C, computed by the server from the saved PNGs (about 0.6 K steps).
+Map: lat/lon lines and five cities from the sequence's own lat/lon grid (INSAT only; GOES has none).
+Other INSAT channels (visible, water vapour, TIR2, MIR) are saved for real frames only (`manifest.json` "channels") and
+are never interpolated: the model only handles thermal IR.
+Not yet done: 7.5 min run, INSAT-3DR comparison, forecasting (untrained).
+Note: the network's scores can move in the 4th decimal between runs (floating point); cloud position error by up to 0.03 km.
 
 ## To do, in order
 1. Real INSAT check: read one `3SIMG_*_L1B_STD_*.h5` with `read_insat`, plot it, confirm India is the right way up and

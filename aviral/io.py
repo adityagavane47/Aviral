@@ -110,6 +110,15 @@ def _scaled(dset) -> np.ndarray:
     return out * scale + offset
 
 
+def _crop_box(lat, lon, bbox, name=""):
+    """Row and column slices of the smallest box holding every pixel inside bbox (lat_min, lat_max, lon_min, lon_max)."""
+    inside = (lat >= bbox[0]) & (lat <= bbox[1]) & (lon >= bbox[2]) & (lon <= bbox[3])
+    if not inside.any():
+        raise ValueError(f"{name}: no pixels inside {bbox}")
+    rows, cols = np.where(inside.any(1))[0], np.where(inside.any(0))[0]
+    return np.s_[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+
+
 def read_insat(path, bbox=INDIA, channel="TIR1") -> Frame:
     """INSAT-3D/3DR/3DS imager L1B (full disk) or L1C (map-projected sector) .h5 file.
 
@@ -134,11 +143,7 @@ def read_insat(path, bbox=INDIA, channel="TIR1") -> Frame:
             lat[np.abs(lat) > 90] = np.nan
             lon[np.abs(lon) > 360] = np.nan
             if bbox:
-                inside = (lat >= bbox[0]) & (lat <= bbox[1]) & (lon >= bbox[2]) & (lon <= bbox[3])
-                if not inside.any():
-                    raise ValueError(f"{path.name}: no pixels inside {bbox}")
-                rows, cols = np.where(inside.any(1))[0], np.where(inside.any(0))[0]
-                box = np.s_[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+                box = _crop_box(lat, lon, bbox, path.name)
                 bt, lat, lon = bt[box], lat[box], lon[box]
             coords = {"lat": lat, "lon": lon}
         elif "X" in f and "Y" in f:                         # L1C: projected grid
@@ -156,6 +161,68 @@ def read_insat(path, bbox=INDIA, channel="TIR1") -> Frame:
             time = _utc(t.decode() if isinstance(t, bytes) else str(t))
     sat = {"3D": "INSAT-3D", "3R": "INSAT-3DR", "3S": "INSAT-3DS"}.get(path.name[:2], "INSAT")
     return Frame(bt.astype(np.float32), time, sat, 4.0, source=path.name, coords=coords, proj=proj)
+
+
+# Other imager channels of an INSAT L1B file. Only thermal IR (TIR1) goes through the model; these are for display.
+# key -> (dataset name, lookup table, label, unit, range used when saving 8-bit images)
+CHANNELS = {
+    "vis": ("VIS", "ALBEDO", "Visible", "%", (0.0, 100.0)),
+    "wv": ("WV", "TEMP", "Water vapour", "K", (180.0, 290.0)),
+    "tir2": ("TIR2", "TEMP", "Thermal IR 2", "K", (180.0, 330.0)),
+    "mir": ("MIR", "TEMP", "Mid IR", "K", (180.0, 340.0)),
+}
+
+
+def insat_crop_box(path, bbox=INDIA):
+    """The India crop of read_insat as (row slice, column slice) on the TIR1 grid."""
+    import h5py
+
+    with h5py.File(path, "r") as f:
+        return _insat_box(f, bbox, Path(path).name)
+
+
+def _insat_box(f, bbox, name):
+    if "Latitude" not in f or "Longitude" not in f:
+        raise ValueError(f"{name}: no Latitude/Longitude (only L1B files can give other channels)")
+    lat, lon = np.squeeze(_scaled(f["Latitude"])), np.squeeze(_scaled(f["Longitude"]))
+    lat[np.abs(lat) > 90] = np.nan
+    lon[np.abs(lon) > 360] = np.nan
+    return _crop_box(lat, lon, bbox, name)
+
+
+def read_insat_channel(path, channel, bbox=INDIA, box=None) -> np.ndarray:
+    """One more channel of an INSAT L1B file on the SAME grid and India crop as read_insat.
+
+    channel: "vis" (albedo %), "wv", "tir2" or "mir" (brightness temperature, K). Returns float32, NaN = no data.
+    VIS is 4x finer than TIR1: the 4x4 blocks inside the crop are averaged onto the TIR1 grid (blocks with fewer than
+    half their pixels valid become NaN). `box` is the result of insat_crop_box(); pass it to skip finding it again.
+    """
+    import h5py
+
+    name, table, _, _, _ = CHANNELS[channel]
+    path = Path(path)
+    with h5py.File(path, "r") as f:
+        rs, cs = box if box is not None else _insat_box(f, bbox, path.name)
+        img = f[f"IMG_{name}"]
+        k = 4 if channel == "vis" else 1
+        counts = np.asarray(img[(0, slice(rs.start * k, rs.stop * k), slice(cs.start * k, cs.stop * k))]
+                            if img.ndim == 3 else
+                            img[rs.start * k:rs.stop * k, cs.start * k:cs.stop * k]).astype(np.int64)
+        lut = np.ravel(f[f"IMG_{name}_{table}"][()]).astype(np.float32)
+        val = lut[np.clip(counts, 0, lut.size - 1)]
+        bad = (counts < 0) | (counts >= lut.size) | ~np.isfinite(val)
+        if "_FillValue" in img.attrs:
+            bad |= counts == int(np.ravel(img.attrs["_FillValue"])[0])
+        lo, hi = (0.0, 120.0) if channel == "vis" else (150.0, 350.0)  # albedo %, or kelvin
+        val[bad | (val < lo) | (val > hi)] = np.nan
+    if k == 1:
+        return val.astype(np.float32)
+    h, w = val.shape[0] // k, val.shape[1] // k
+    blocks = val[:h * k, :w * k].reshape(h, k, w, k)
+    ok = np.isfinite(blocks)
+    total = np.where(ok, blocks, 0.0).sum(axis=(1, 3))
+    n = ok.sum(axis=(1, 3))
+    return np.where(n * 2 >= k * k, total / np.maximum(n, 1), np.nan).astype(np.float32)
 
 
 # ------------------------------------------------------------------ our own format
