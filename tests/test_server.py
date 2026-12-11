@@ -67,3 +67,24 @@ def test_stats_endpoint_uses_saved_pngs(client):
     assert abs(r["coldest_c"][0] - 56.85) < 0.06 and abs(r["coldest_c"][1] + 93.15) < 0.06
     assert r["area_km2"] == [0, 9 * 16]
     assert client.get("/api/sequences/seq-a/stats", params={"track": "nope"}).status_code == 404
+
+
+def test_geo_grid_is_downsampled_and_optional(client):
+    import numpy as np
+    import xarray as xr
+    d = server.OUT / "seq-a"
+    m = json.loads((d / "manifest.json").read_text())
+    m.update(height=20, width=17)
+    (d / "manifest.json").write_text(json.dumps(m))
+    assert client.get("/api/sequences/seq-a").json()["has_geo"] is False        # no .nc yet (like the GOES ones)
+    assert client.get("/api/sequences/seq-a/geo").status_code == 404
+    lat = np.linspace(10, 30, 20)[:, None] + np.zeros((20, 17))
+    lon = np.linspace(70, 90, 17)[None, :] + np.zeros((20, 17))
+    lat[0, 0] = np.nan
+    xr.Dataset(coords={"lat": (("y", "x"), lat), "lon": (("y", "x"), lon)}).to_netcdf(d / "aviral.nc")
+    server._geo_cache.clear()
+    g = client.get("/api/sequences/seq-a/geo").json()
+    assert (g["step"], len(g["lat"]), len(g["lat"][0])) == (8, 3, 3)             # rows 0, 8, 16 and columns 0, 8, 16
+    assert g["lat"][0][0] is None and abs(g["lat"][1][0] - lat[8, 0]) < 1e-3
+    assert abs(g["lon"][0][2] - lon[0, 16]) < 1e-3
+    assert client.get("/api/sequences/seq-a").json()["has_geo"] is True

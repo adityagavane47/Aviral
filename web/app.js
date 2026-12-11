@@ -9,7 +9,7 @@ const GENERATED = new Set(['aviral', 'rife', 'farneback', 'linear', 'persistence
 
 const S = {
   seqs: [], id: null, m: null, i: 0, playing: false, speed: 1,
-  mode: 'side', scale: 'colour', overlay: false, a: null, b: null, split: 0.5, hover: null,
+  mode: 'side', scale: 'colour', overlay: false, map: false, a: null, b: null, split: 0.5, hover: null,
 };
 const cur = { a: null, b: null };     // raw 8-bit values of the frame on screen
 let renderToken = 0;
@@ -174,7 +174,7 @@ async function render() {
     if (S.mode === 'side') { cvA.getContext('2d').drawImage(offA, 0, 0); cvB.getContext('2d').drawImage(offB, 0, 0); }
     else drawSwipe();
   }
-  updateBadges(); updateScores(); updateLegends(mask);
+  updateBadges(); updateScores(); updateLegends(mask); drawMaps();
   if (S.hover) updateHover();
 }
 
@@ -203,6 +203,119 @@ function updateBadges() {
   }
 }
 
+/* ---------- map: lat/lon lines and cities, placed with the sequence's own lat/lon grid ---------- */
+
+const CITIES = [['Mumbai', 19.08, 72.88], ['Delhi', 28.61, 77.21], ['Kolkata', 22.57, 88.36],
+  ['Chennai', 13.08, 80.27], ['Visakhapatnam', 17.69, 83.22]];
+let geo = null;          // { g: raw grid, lines: [[x1,y1,x2,y2]...], labels: [{x,y,text,kind}], cities: [{name,x,y}] }
+
+// Contour lines of one field (latitude or longitude) every 5 degrees, found cell by cell on the grid
+// (marching squares), so they follow the real, curved pixel layout. Coordinates are pixel indices.
+function contourField(F, st, kind) {
+  const R = F.length, C = F[0].length, lines = [], cand = {};
+  let lo = Infinity, hi = -Infinity;
+  F.forEach(r => r.forEach(v => { if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
+  for (let L = Math.ceil(lo / 5) * 5; L <= hi; L += 5) {
+    for (let r = 0; r < R - 1; r++) for (let c = 0; c < C - 1; c++) {
+      const v = [F[r][c], F[r][c + 1], F[r + 1][c + 1], F[r + 1][c]];       // top-left, top-right, bottom-right, bottom-left
+      if (v.some(x => x == null)) continue;
+      const pts = [[c, r], [c + 1, r], [c + 1, r + 1], [c, r + 1]], hit = [];
+      for (let e = 0; e < 4; e++) {                                         // edges: top, right, bottom, left
+        const a = v[e], b = v[(e + 1) % 4];
+        if ((a < L) !== (b < L)) {
+          const t = (L - a) / (b - a), p = pts[e], q = pts[(e + 1) % 4];
+          hit.push({ e, x: (p[0] + (q[0] - p[0]) * t) * st, y: (p[1] + (q[1] - p[1]) * t) * st });
+        }
+      }
+      for (let k = 0; k + 1 < hit.length; k += 2) lines.push([hit[k].x, hit[k].y, hit[k + 1].x, hit[k + 1].y]);
+      hit.forEach(h => {                                                    // where a line leaves the picture: label it there
+        const edge = h.e === 3 && c === 0 ? 'left' : h.e === 1 && c === C - 2 ? 'right' : h.e === 2 && r === R - 2 ? 'bottom' : h.e === 0 && r === 0 ? 'top' : null;
+        if (edge) (cand[L] = cand[L] || []).push({ ...h, edge });
+      });
+    }
+  }
+  const labels = [], want = kind === 'lat' ? ['left', 'right'] : ['bottom', 'top'];
+  Object.entries(cand).forEach(([L, list]) => {
+    const pick = list.find(h => h.edge === want[0]) || list.find(h => h.edge === want[1]);
+    if (pick) labels.push({ x: pick.x, y: pick.y, edge: pick.edge, text: `${minus(String(Math.abs(L)))}°${kind === 'lat' ? (L < 0 ? 'S' : 'N') : (L < 0 ? 'W' : 'E')}` });
+  });
+  return { lines, labels };
+}
+// Find the pixel of a lat/lon point: locate the grid cell that contains it, then solve the bilinear map inside it.
+function locate(g, lat, lon) {
+  const R = g.lat.length, C = g.lat[0].length, st = g.step;
+  for (let r = 0; r < R - 1; r++) for (let c = 0; c < C - 1; c++) {
+    const A = [g.lat[r][c], g.lat[r][c + 1], g.lat[r + 1][c + 1], g.lat[r + 1][c]], O = [g.lon[r][c], g.lon[r][c + 1], g.lon[r + 1][c + 1], g.lon[r + 1][c]];
+    if (A.some(x => x == null) || O.some(x => x == null)) continue;
+    if (lat < Math.min(...A) || lat > Math.max(...A) || lon < Math.min(...O) || lon > Math.max(...O)) continue;
+    let u = 0.5, v = 0.5;
+    for (let it = 0; it < 12; it++) {                                        // Newton's method on the bilinear patch
+      const w = [(1 - u) * (1 - v), u * (1 - v), u * v, (1 - u) * v];
+      const fa = w.reduce((s, x, i) => s + x * A[i], 0) - lat, fo = w.reduce((s, x, i) => s + x * O[i], 0) - lon;
+      const dau = (A[1] - A[0]) * (1 - v) + (A[2] - A[3]) * v, dav = (A[3] - A[0]) * (1 - u) + (A[2] - A[1]) * u;
+      const dou = (O[1] - O[0]) * (1 - v) + (O[2] - O[3]) * v, dov = (O[3] - O[0]) * (1 - u) + (O[2] - O[1]) * u;
+      const det = dau * dov - dav * dou;
+      if (Math.abs(det) < 1e-12) break;
+      u -= (fa * dov - fo * dav) / det; v -= (dau * fo - dou * fa) / det;
+    }
+    if (u >= -1e-3 && u <= 1.001 && v >= -1e-3 && v <= 1.001) return { x: (c + u) * st, y: (r + v) * st };
+  }
+  return null;
+}
+function buildGeo(g) {
+  const st = g.step, la = contourField(g.lat, st, 'lat'), lo = contourField(g.lon, st, 'lon');
+  return { g, lines: [...la.lines, ...lo.lines], labels: [...la.labels, ...lo.labels],
+    cities: CITIES.map(([name, lat, lon]) => ({ name, ...locate(g, lat, lon) })).filter(c => c.x != null) };
+}
+// Latitude and longitude at a pixel (bilinear between the four nearest grid points).
+function latLonAt(p) {
+  if (!geo) return null;
+  const g = geo.g, st = g.step, R = g.lat.length, C = g.lat[0].length;
+  const fc = Math.min(C - 1, Math.max(0, p.x / st)), fr = Math.min(R - 1, Math.max(0, p.y / st));
+  const c = Math.min(C - 2, Math.floor(fc)), r = Math.min(R - 2, Math.floor(fr)), u = fc - c, v = fr - r;
+  const at = (F) => [F[r][c], F[r][c + 1], F[r + 1][c + 1], F[r + 1][c]];
+  const w = [(1 - u) * (1 - v), u * (1 - v), u * v, (1 - u) * v], A = at(g.lat), O = at(g.lon);
+  if (A.some(x => x == null) || O.some(x => x == null)) return null;
+  return { lat: w.reduce((s, x, i) => s + x * A[i], 0), lon: w.reduce((s, x, i) => s + x * O[i], 0) };
+}
+const latLonText = ll => ll ? `${Math.abs(ll.lat).toFixed(2)}°${ll.lat < 0 ? 'S' : 'N'} ${Math.abs(ll.lon).toFixed(2)}°${ll.lon < 0 ? 'W' : 'E'}` : '';
+
+function drawMap(overlay, canvas) {
+  const m = S.m, ctx = overlay.getContext('2d'), r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  overlay.width = Math.round(r.width * dpr); overlay.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, r.width, r.height);
+  if (!S.map || !geo || !r.width) return;
+  const sc = Math.min(r.width / m.width, r.height / m.height), ox = (r.width - m.width * sc) / 2, oy = (r.height - m.height * sc) / 2;
+  const X = x => ox + (x + 0.5) * sc, Y = y => oy + (y + 0.5) * sc;
+  ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(220,229,244,0.28)'; ctx.beginPath();
+  geo.lines.forEach(([x1, y1, x2, y2]) => { ctx.moveTo(X(x1), Y(y1)); ctx.lineTo(X(x2), Y(y2)); });
+  ctx.stroke();
+  ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = 'rgba(220,229,244,0.75)'; ctx.strokeStyle = 'rgba(4,7,13,0.8)'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+  const placed = [];                                          // skip a degree label that would sit on top of another one
+  geo.labels.forEach(l => {
+    const w = ctx.measureText(l.text).width;
+    let x = X(l.x), y = Y(l.y);
+    if (l.edge === 'left') { x += 4; y -= 3; } else if (l.edge === 'right') { x -= w + 4; y -= 3; }
+    else if (l.edge === 'bottom') { x -= w / 2; y -= 5; } else { x -= w / 2; y += 12; }
+    const box = [x - 3, y - 11, x + w + 3, y + 3];
+    if (placed.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
+    placed.push(box);
+    ctx.strokeText(l.text, x, y); ctx.fillText(l.text, x, y);
+  });
+  ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = '#fff';
+  geo.cities.forEach(c => {
+    const x = X(c.x), y = Y(c.y);
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,7,13,0.85)'; ctx.strokeText(c.name, x + 7, y + 4); ctx.fillText(c.name, x + 7, y + 4);
+    ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(4,7,13,0.9)'; ctx.stroke();
+  });
+}
+function drawMaps() {
+  const pairs = S.mode === 'side' ? [['mapA', cvA], ['mapB', cvB]] : [['mapX', cvX]];
+  pairs.forEach(([id, cv]) => drawMap($('#' + id), cv));
+}
+$('#mapToggle').onchange = e => { S.map = e.target.checked; drawMaps(); };
+window.addEventListener('resize', () => { if (S.m) drawMaps(); });
+
 /* ---------- hover: temperature in both viewers ---------- */
 
 function pixelAt(ev, node) {
@@ -225,8 +338,9 @@ function placeCross(cross, canvas, p) {
 function updateHover() {
   const p = S.hover;
   if (!p) { $$('.cross').forEach(c => c.hidden = true); ['tempA', 'tempB'].forEach(id => $('#' + id).textContent = ''); $('#diffReadout').hidden = true; return; }
-  $('#tempA').textContent = tempText(cur.a, p);
-  $('#tempB').textContent = tempText(cur.b, p);
+  const ll = latLonText(latLonAt(p)), sep = ll ? ' · ' : '';
+  $('#tempA').textContent = tempText(cur.a, p) + sep + ll;
+  $('#tempB').textContent = tempText(cur.b, p) + sep + ll;
   if (S.mode === 'side') { placeCross($('#crossA'), cvA, p); placeCross($('#crossB'), cvB, p); }
   else placeCross($('#crossX'), cvX, p);
   const chip = $('#diffReadout');
@@ -547,7 +661,9 @@ async function loadSequence(id) {
   S.overlay = S.overlay && overlayOk(); $('#overlayToggle').checked = S.overlay;
   $('#subtitle').textContent = [m.satellite, `${m.input_step_min} to ${m.output_step_min} min`, `${m.pixel_km} km pixels`,
     m.task === 'forecast' ? 'forecast' : null].filter(Boolean).join(' · ');
-  stats.key = stats.data = null;
+  stats.key = stats.data = null; geo = null;
+  $('#mapWrap').hidden = !m.has_geo;
+  if (m.has_geo) api(`/api/sequences/${encodeURIComponent(id)}/geo`).then(g => { if (S.id === id) { geo = buildGeo(g); drawMaps(); } }).catch(console.error);
   showBanner(); applyMode(); buildTimeline(); drawKeyBar(); drawDiffBar(); updateClock(); updateChart();
   if (currentTab() === 'viewer') history.replaceState(null, '', `#viewer/${id}`);
   prefetch(S.a); prefetch(S.b);

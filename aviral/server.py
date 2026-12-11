@@ -71,10 +71,63 @@ def list_sequences():
     return items
 
 
+GEO_STEP = 8                                     # keep every 8th pixel of the lat/lon grid
+_geo_cache: dict[tuple, dict | None] = {}
+
+
+def downsample_geo(lat, lon, step=GEO_STEP):
+    """Every `step`th pixel of the 2-D lat/lon arrays, as plain lists (missing = None)."""
+    import numpy as np
+
+    def rows(a):
+        a = np.round(np.asarray(a, dtype=np.float64)[::step, ::step], 3)
+        return [[None if not np.isfinite(v) else float(v) for v in r] for r in a]
+    return {"step": step, "height": int(lat.shape[0]), "width": int(lat.shape[1]), "lat": rows(lat), "lon": rows(lon)}
+
+
+def _geo_for(d: Path):
+    """Lat/lon grid of a sequence, read from one of its .nc files and cached as geo.json. None if it has none."""
+    mf = d / "manifest.json"
+    key = (d.name, mf.stat().st_mtime_ns)
+    if key in _geo_cache:
+        return _geo_cache[key]
+    geo = None
+    cache = d / "geo.json"
+    if cache.is_file() and cache.stat().st_mtime >= mf.stat().st_mtime:
+        geo = json.loads(cache.read_text())
+    else:
+        import xarray as xr
+        m = json.loads(mf.read_text())
+        for nc in sorted(d.glob("*.nc"), key=lambda p: p.name != "aviral.nc"):
+            try:
+                with xr.open_dataset(nc, decode_times=False) as ds:
+                    if "lat" not in ds.variables or "lon" not in ds.variables:
+                        continue
+                    lat, lon = ds["lat"].values, ds["lon"].values
+            except Exception:
+                continue
+            if lat.ndim == 2 and lat.shape == lon.shape == (m["height"], m["width"]):
+                geo = downsample_geo(lat, lon)
+                cache.write_text(json.dumps(geo, separators=(",", ":")))
+                break
+    _geo_cache[key] = geo
+    return geo
+
+
 @app.get("/api/sequences/{seq_id}")
 def get_manifest(seq_id: str):
     d = _sequence_dir(seq_id)
-    return JSONResponse(json.loads((d / "manifest.json").read_text()), headers={"Cache-Control": "no-cache"})
+    m = json.loads((d / "manifest.json").read_text())
+    m["has_geo"] = _geo_for(d) is not None
+    return JSONResponse(m, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/sequences/{seq_id}/geo")
+def get_geo(seq_id: str):
+    geo = _geo_for(_sequence_dir(seq_id))
+    if geo is None:
+        raise HTTPException(404, "This sequence has no latitude/longitude")
+    return JSONResponse(geo, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/sequences/{seq_id}/files/{name}")

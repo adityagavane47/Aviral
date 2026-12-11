@@ -45,6 +45,9 @@
         <button role="radio" data-scale="colour" aria-checked="true">Infrared colour</button>
         <button role="radio" data-scale="grey" aria-checked="false">Greyscale</button>
       </div>
+      <label class="check" id="mapWrap" hidden title="Latitude and longitude lines and cities">
+        <input type="checkbox" id="mapToggle"> <span>Map</span>
+      </label>
       <label class="check" id="overlayWrap">
         <input type="checkbox" id="overlayToggle"> <span>Artifact overlay</span>
       </label>
@@ -62,17 +65,20 @@
 
       <div class="stage sA">
         <canvas id="cvA"></canvas>
+        <canvas class="map" id="mapA"></canvas>
         <span class="badge" id="badgeA"></span>
         <span class="cross" id="crossA" hidden></span>
       </div>
       <div class="stage sB">
         <canvas id="cvB"></canvas>
+        <canvas class="map" id="mapB"></canvas>
         <span class="badge" id="badgeB"></span>
         <span class="cross" id="crossB" hidden></span>
       </div>
 
       <div class="stage sX">
         <canvas id="cvX"></canvas>
+        <canvas class="map" id="mapX"></canvas>
         <span class="badge left" id="badgeXA"></span>
         <span class="badge right" id="badgeXB"></span>
         <span class="cross" id="crossX" hidden></span>
