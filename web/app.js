@@ -358,11 +358,13 @@ function latLonAt(p) {
 }
 const latLonText = ll => ll ? `${Math.abs(ll.lat).toFixed(2)}°${ll.lat < 0 ? 'S' : 'N'} ${Math.abs(ll.lon).toFixed(2)}°${ll.lon < 0 ? 'W' : 'E'}` : '';
 
-function drawMap(overlay, canvas) {
-  const m = S.m, ctx = overlay.getContext('2d'), r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+function drawMap(overlay, canvas) { drawMapFor(overlay, canvas, S.m, geo, S.map); }
+// Draws lat/lon lines, degree labels and cities for sequence `m` with grid `geo` (also used by the Explore tab).
+function drawMapFor(overlay, canvas, m, geo, on, cities = true) {
+  const ctx = overlay.getContext('2d'), r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   overlay.width = Math.round(r.width * dpr); overlay.height = Math.round(r.height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, r.width, r.height);
-  if (!S.map || !geo || !r.width) return;
+  if (!on || !geo || !r.width) return;
   const sc = Math.min(r.width / m.width, r.height / m.height), ox = (r.width - m.width * sc) / 2, oy = (r.height - m.height * sc) / 2;
   const X = x => ox + (x + 0.5) * sc, Y = y => oy + (y + 0.5) * sc;
   ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(220,229,244,0.28)'; ctx.beginPath();
@@ -381,7 +383,7 @@ function drawMap(overlay, canvas) {
     ctx.strokeText(l.text, x, y); ctx.fillText(l.text, x, y);
   });
   ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = '#fff';
-  geo.cities.forEach(c => {
+  (cities ? geo.cities : []).forEach(c => {
     const x = X(c.x), y = Y(c.y);
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,7,13,0.85)'; ctx.strokeText(c.name, x + 7, y + 4); ctx.fillText(c.name, x + 7, y + 4);
     ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(4,7,13,0.9)'; ctx.stroke();
@@ -729,7 +731,8 @@ async function refreshSequences() {
   $('#empty').hidden = list.length > 0;
   $('#viewerBody').hidden = list.length === 0;
   if (!list.length) { S.m = null; S.id = null; setPlaying(false); showBanner(); return; }
-  if (!list.some(s => s.id === S.id)) await loadSequence(list[0].id); else pick.value = S.id;
+  if (window.exploreListChanged) exploreListChanged();
+  if (!list.some(s => s.id === S.id)) { if (currentTab() === 'viewer') await loadSequence(list[0].id); else S.m = null; } else pick.value = S.id;
 }
 
 async function loadSequence(id) {
@@ -766,14 +769,17 @@ function showBanner(summarySynthetic) {
 function currentTab() { return (location.hash.slice(1).split('/')[0]) || 'viewer'; }
 async function route() {
   const [tab, id] = location.hash.slice(1).split('/');
-  const t = ['viewer', 'results', 'run'].includes(tab) ? tab : 'viewer';
+  const t = ['viewer', 'explore', 'results', 'run'].includes(tab) ? tab : 'viewer';
   $$('.tab').forEach(s => s.hidden = s.id !== `tab-${t}`);
   $$('.tabs a').forEach(a => a.dataset.tab === t ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   $('#seqWrap').hidden = t !== 'viewer';
   if (t !== 'viewer') setPlaying(false);
+  if (t !== 'explore' && window.exploreLeave) exploreLeave();
   showBanner(resultsSynthetic);
+  if (t === 'explore') { await refreshSequences(); exploreShow(); }
   if (t === 'viewer') {
     await refreshSequences();
+    if (!S.m && S.seqs.length) await loadSequence(S.seqs[0].id).catch(console.error);
     if (id && id !== S.id && S.seqs.some(s => s.id === id)) await loadSequence(id).catch(console.error);
     else if (S.m) render();
   }

@@ -207,6 +207,22 @@ tr.sel td:first-child { color: var(--accent); }
 .chart .now { stroke: var(--accent); stroke-width: 1; }
 .chart .now-dot { fill: none; stroke: var(--accent); stroke-width: 2; }
 
+/* explore */
+.ex-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 6px; }
+.ex-head h1 { margin: 0 8px 0 0; }
+.ex-head .seq { margin-left: auto; }
+.seg button[aria-selected="true"] {
+  color: var(--accent); border-color: var(--accent); background: rgba(127, 168, 255, 0.1); position: relative; z-index: 1;
+}
+.intro { color: var(--muted); margin: 6px 0 12px; max-width: 70ch; }
+.players { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.player h2 { font-size: 16px; font-weight: 500; color: var(--text); margin: 0 0 8px; min-height: 2.9em; }
+.pstage { position: relative; background: var(--nodata); border-radius: 4px; overflow: hidden; aspect-ratio: var(--ar, 5 / 3); max-height: max(220px, calc(100vh - 360px)); margin: 0 auto; width: min(100%, calc(max(220px, 100vh - 360px) * var(--arn, 1.667))); }
+.pstage canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pclock { text-align: center; font-size: 22px; font-weight: 600; margin: 8px 0 0; }
+.pcontrols { margin-top: 10px; }
+.pcontrols input[type=range] { flex: 1; min-width: 160px; accent-color: var(--accent); }
+
 /* results */
 .table-wrap { overflow-x: auto; margin: 12px 0; }
 .verdict { font-size: 17px; line-height: 1.5; margin-bottom: 14px; }
@@ -242,6 +258,8 @@ tr.ours td { background: rgba(255, 255, 255, 0.03); }
   .viewers.single { grid-template-areas: "hA" "hB" "sX"; }
   .stage { width: 100%; }
   .bottom { grid-template-columns: 1fr; gap: 12px; }
+  .players { grid-template-columns: 1fr; }
+  .pstage { width: 100%; max-height: none; }
   .storm-body { grid-template-columns: 1fr; }
   .clock { margin-left: 0; width: 100%; }
 }

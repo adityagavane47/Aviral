@@ -12,6 +12,7 @@
   <a class="brand" href="#viewer">Aviral</a>
   <nav class="tabs" aria-label="Pages">
     <a href="#viewer" data-tab="viewer">Viewer</a>
+    <a href="#explore" data-tab="explore">Explore</a>
     <a href="#results" data-tab="results">Results</a>
     <a href="#run" data-tab="run">Run</a>
   </nav>
@@ -169,6 +170,42 @@
   </div>
 </section>
 
+<!-- Explore -->
+<section id="tab-explore" class="tab wide" hidden>
+  <div class="ex-head">
+    <h1>Explore</h1>
+    <div class="seg" id="exSeg" role="tablist" aria-label="Explore">
+      <button role="tab" data-ex="smooth" aria-selected="true">Jumpy or smooth</button>
+    </div>
+    <label class="seq" id="exSeqWrap"><span class="muted">Sequence</span>
+      <select id="exSeq" aria-label="Sequence for Explore"></select></label>
+  </div>
+  <p id="exEmpty" class="empty" hidden>No sequences yet. Make one on the Run page.</p>
+
+  <div id="ex-smooth" class="ex-pane">
+    <p class="intro">Watch the same storm twice: once with the pictures the satellite takes, once with Aviral filling in the gaps.</p>
+    <div class="players">
+      <div class="player">
+        <h2 id="plTitleL"></h2>
+        <div class="pstage"><canvas id="plL"></canvas><span class="badge" id="plBadgeL"></span></div>
+        <p class="pclock" id="plClockL"></p>
+      </div>
+      <div class="player">
+        <h2 id="plTitleR"></h2>
+        <div class="pstage"><canvas id="plR"></canvas><span class="badge" id="plBadgeR"></span></div>
+        <p class="pclock" id="plClockR"></p>
+      </div>
+    </div>
+    <div class="controls pcontrols">
+      <button id="plPlay" class="play">Play</button>
+      <input type="range" id="plScrub" min="0" max="0" value="0" aria-label="Time">
+      <label class="speed"><span class="muted">Speed</span>
+        <select id="plSpeed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+      </label>
+    </div>
+  </div>
+</section>
+
 <!-- Results -->
 <section id="tab-results" class="tab wide" hidden>
   <h1>Results</h1>
@@ -208,5 +245,6 @@
 
 </main>
 <script src="app.js"></script>
+<script src="explore.js"></script>
 </body>
 </html>
