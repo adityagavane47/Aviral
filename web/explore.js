@@ -69,7 +69,7 @@ function exploreShow() {
     if (id) exLoad(id).then(go).catch(console.error);
   } else go();
 }
-function exploreLeave() { Object.values(PANES).forEach(p => p.hide && p.hide()); }
+function exploreLeave() { if (window.storyClose) storyClose(); Object.values(PANES).forEach(p => p.hide && p.hide()); }
 function exSetPane(name) {
   if (PANES[E.pane].hide) PANES[E.pane].hide();
   E.pane = name;
@@ -139,7 +139,7 @@ $('#exSeg').onclick = e => { const b = e.target.closest('button'); if (b) exSetP
   scrub.oninput = () => { P.i = Number(scrub.value); render(); };
   // space plays and pauses here too
   document.addEventListener('keydown', ev => {
-    if (currentTab() !== 'explore' || E.pane !== 'smooth' || ev.key !== ' ' || ev.target.closest('button, select, input, a')) return;
+    if (currentTab() !== 'explore' || E.pane !== 'smooth' || ev.key !== ' ' || ev.target.closest('button, select, input, a') || (window.storyIsOpen && storyIsOpen())) return;
     ev.preventDefault(); setPlay(!P.playing);
   });
 })();
@@ -233,4 +233,182 @@ window.addEventListener('resize', () => { if (E.m && currentTab() === 'explore' 
     else if (!G.answered && ev.key === 'ArrowRight') answer(false);
   });
   P.show = () => { if (!G) start(); };
+})();
+
+/* ---------- 3. Story mode: a guided tour of Cyclone Arnab ---------- */
+
+(() => {
+  const TICK = 400, root = $('#story');
+  const ST = { open: false, step: 0, m: null, id: null, geo: null, i: 0, acc: 0, elapsed: 0, last: 0, paused: false, storm: null, summary: null, token: 0 };
+  const cv = $('#stCv'), map = $('#stMap'), ring = $('#stRing');
+
+  // The biggest patch of very cold cloud (colder than -60 C) in the northern Bay of Bengal: the storm.
+  function stormCentre(vals, m, geo) {
+    if (!geo) return null;
+    const g = geo.g, R = g.lat.length, C = g.lat[0].length, st = g.step, cold = new Uint8Array(R * C);
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      const la = g.lat[r][c], lo = g.lon[r][c], v = vals[Math.min(m.height - 1, r * st) * m.width + Math.min(m.width - 1, c * st)];
+      if (la != null && lo != null && v > 0 && la > 12 && lo > 80 && lo < 93 && m.bt_min + (v - 1) / 254 * (m.bt_max - m.bt_min) < 213.15) cold[r * C + c] = 1;
+    }
+    let best = [];
+    const seen = new Uint8Array(R * C);
+    for (let s = 0; s < R * C; s++) {
+      if (!cold[s] || seen[s]) continue;
+      const comp = [], stack = [s]; seen[s] = 1;
+      while (stack.length) {
+        const q = stack.pop(); comp.push(q);
+        const r = Math.floor(q / C), c = q % C;
+        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const rr = r + dr, cc = c + dc;
+          if (rr >= 0 && rr < R && cc >= 0 && cc < C && cold[rr * C + cc] && !seen[rr * C + cc]) { seen[rr * C + cc] = 1; stack.push(rr * C + cc); }
+        }
+      }
+      if (comp.length > best.length) best = comp;
+    }
+    if (!best.length) return null;
+    return { x: best.reduce((a, q) => a + (q % C) * st, 0) / best.length, y: best.reduce((a, q) => a + Math.floor(q / C) * st, 0) / best.length };
+  }
+
+  const STEPS = [
+    { dur: 7, focus: 'stage', track: 'aviral', still: 0, text: m => `This is India, seen from space by ISRO's ${m.satellite} satellite on ${dateText(m)}.` },
+    { dur: 9, focus: 'storm', track: 'aviral', still: 0, ring: true, text: () => 'The bright, colourful swirl in the Bay of Bengal is Cyclone Arnab. Colder cloud tops mean taller, stronger storm clouds.' },
+    { dur: 8, focus: 'storm', track: 'aviral', still: 0, ring: true, map: true, toCoast: true, text: () => 'It was moving towards the Andhra Pradesh coast.' },
+    { dur: 10, focus: 'stage', track: 'inputs', play: true, realOnly: true, text: m => `The satellite takes one picture every ${minText(m.input_step_min)} minutes. Notice how the clouds jump.` },
+    { dur: 12, focus: 'time', track: 'aviral', play: true, text: () => 'Aviral fills in the gaps. Every hollow dot on the timeline is a picture made by AI.' },
+    { dur: 8, focus: 'bars', track: 'aviral', still: 0, bars: true, text: () => ST.best === 'aviral'
+      ? 'Tested on real pictures it had never seen, Aviral was the most accurate of all the methods we compared.'
+      : 'Tested on real pictures it had never seen, Aviral was compared with three other methods. The bars show how far off each one was.' },
+    { dur: null, focus: 'stage', track: 'aviral', still: 'last', text: () => 'Smoother pictures help people follow fast storms, without a new satellite.' },
+  ];
+  function dateText(m) { const d = new Date(Date.parse(m.times[0]) + 330 * 60000); return `${d.getUTCDate()} ${['January','February','March','April','May','June','July','August','September','October','November','December'][d.getUTCMonth()]} ${d.getUTCFullYear()}`; }
+
+  const storyId = () => (S.seqs.find(s => /cyclone-arnab/.test(s.id)) || {}).id;
+  function updateButton() { const ok = !!storyId(); $('#storyBtn').disabled = !ok; $('#storyBtn').title = ok ? 'A one-minute guided tour of Cyclone Arnab' : 'The Cyclone Arnab sequence has not been made yet'; }
+  const prevList = window.exploreListChanged;
+  window.exploreListChanged = () => { prevList(); updateButton(); };
+
+  async function open() {
+    const id = storyId(); if (!id || ST.open) return;
+    ST.open = true; root.hidden = false; document.body.style.overflow = 'hidden';
+    $('#stText').textContent = 'Getting the story ready…';
+    ST.token++;
+    ST.m = await api(`/api/sequences/${encodeURIComponent(id)}`); ST.id = id; ST.geo = null;
+    const m = ST.m, ai = exAiTrack(m);
+    $('#stStage').style.setProperty('--arn', m.width / m.height);
+    if (m.has_geo) api(`/api/sequences/${encodeURIComponent(id)}/geo`).then(g => { ST.geo = buildGeo(g); if (ST.open) draw(); }).catch(() => {});
+    api('/api/summary').then(s => {
+      const rm = (s.experiments['30to15'] || Object.values(s.experiments)[0]).methods;
+      ST.bars = Object.entries(rm).map(([k, v]) => ({ k, label: s.labels[k] || k, rmse: v.rmse })).sort((a, b) => a.rmse - b.rmse);
+      ST.best = ST.bars[0].k;
+    }).catch(() => { ST.bars = null; ST.best = null; });
+    buildTicks();
+    await exPrefetch([...m.tracks.inputs.files.map((_, i) => exTrackUrl(m, id, 'inputs', i)), ...m.tracks[ai].files.map((_, i) => exTrackUrl(m, id, ai, i))].slice(0, 4));
+    exPrefetch([...m.tracks[ai].files.map((_, i) => exTrackUrl(m, id, ai, i)), ...m.tracks.inputs.files.map((_, i) => exTrackUrl(m, id, 'inputs', i))]);
+    go(0);
+    ST.last = performance.now(); requestAnimationFrame(loop);
+  }
+  function close() {
+    ST.open = false; root.hidden = true; document.body.style.overflow = '';
+  }
+  function buildTicks() {
+    const m = ST.m, n = m.times.length;
+    $('#stTicks').replaceChildren(...m.times.map((t, i) => el('span', { className: `tick ${m.kinds[i] === 'observed' ? 'real' : 'gen'}`, style: `--p:${n > 1 ? i / (n - 1) : 0}` })));
+  }
+  function go(k) {
+    ST.step = Math.max(0, Math.min(STEPS.length - 1, k));
+    const s = STEPS[ST.step], m = ST.m;
+    ST.elapsed = 0; ST.acc = 0; ST.i = s.still === 'last' ? m.times.length - 1 : (s.still ?? 0);
+    ST.track = s.track === 'aviral' ? exAiTrack(m) : s.track;
+    $('#stText').textContent = s.text(m);
+    $('#stStep').textContent = `Step ${ST.step + 1} of ${STEPS.length}`;
+    $('#stDots').replaceChildren(...STEPS.map((_, j) => el('i', { className: j === ST.step ? 'now' : j < ST.step ? 'done' : '' })));
+    $('#stBack').disabled = ST.step === 0;
+    $('#stNext').textContent = ST.step === STEPS.length - 1 ? 'Finish' : 'Next';
+    $('#stTime').classList.toggle('real-only', !!s.realOnly);
+    const stage = $('#stStage'), time = $('#stTime'), cap = $('#stCaption');
+    [stage, time].forEach(e => e.classList.remove('spot', 'dim'));
+    if (s.focus === 'time') { stage.classList.add('dim'); time.classList.add('spot'); }
+    else if (s.focus === 'bars') { time.classList.add('dim'); stage.classList.add('spot'); }
+    else if (s.focus === 'storm') { time.classList.add('dim'); }
+    else { stage.classList.add('spot'); time.classList.add('dim'); }
+    const bars = $('#stBars');
+    bars.hidden = !(s.bars && ST.bars);
+    if (!bars.hidden) {
+      const max = Math.max(...ST.bars.map(b => b.rmse));
+      bars.replaceChildren(el('h3', { textContent: 'How far off each method was, on average (shorter is better)' }),
+        ...ST.bars.map(b => el('div', { className: `row2${b.k === 'aviral' ? ' ours' : ''}` }, el('span', { textContent: b.label }),
+          el('div', { className: 'track' }, el('div', { className: 'fill', style: `width:${b.rmse / max * 100}%` })), el('span', { textContent: `${b.rmse.toFixed(1)} °C` }))));
+    }
+    ST.storm = null;
+    draw();
+  }
+  async function draw() {
+    if (!ST.open || !ST.m) return;
+    const m = ST.m, s = STEPS[ST.step], token = ++ST.token, i = ST.i;
+    let vals;
+    try { vals = await loadVals(exTrackUrl(m, ST.id, ST.track, i)); } catch (e) { return; }
+    if (token !== ST.token) return;
+    exPaint(cv, vals, getLut('colour', m), m);
+    const ai = isAiMade(m, i) && ST.track !== 'inputs';
+    setBadge($('#stBadge'), ai ? 'AI-made picture' : 'Real satellite picture', ai);
+    const held = ST.track === 'inputs' ? Number((m.tracks.inputs.files[i].match(/_(\d+)\.png$/) || [])[1] ?? i) : i;
+    $('#stClock').textContent = istText(m.times[held], true);
+    $('#stHead').style.setProperty('--p', m.times.length > 1 ? i / (m.times.length - 1) : 0);
+    if (s.ring && !ST.storm && ST.geo) ST.storm = stormCentre(vals, m, ST.geo);
+    drawOverlays(s);
+  }
+  function drawOverlays(s) {
+    const m = ST.m;
+    drawMapFor(map, cv, m, ST.geo, !!s.map, true);
+    const ctx = ring.getContext('2d'), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    ring.width = Math.round(r.width * dpr); ring.height = Math.round(r.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, r.width, r.height);
+    if (!s.ring || !ST.storm || !r.width) return;
+    const sc = Math.min(r.width / m.width, r.height / m.height), ox = (r.width - m.width * sc) / 2, oy = (r.height - m.height * sc) / 2;
+    const X = x => ox + (x + 0.5) * sc, Y = y => oy + (y + 0.5) * sc, cx = X(ST.storm.x), cy = Y(ST.storm.y), rad = Math.max(30, 90 * sc);
+    ctx.lineWidth = 3; ctx.strokeStyle = '#7fa8ff'; ctx.beginPath(); ctx.arc(cx, cy, rad, 0, 7); ctx.stroke();
+    if (s.toCoast && ST.geo) {                      // an arrow from the storm towards the Andhra Pradesh coast
+      const coast = locate(ST.geo.g, 17.0, 82.3);
+      if (coast) {
+        const tx = X(coast.x), ty = Y(coast.y), a = Math.atan2(ty - cy, tx - cx), sx = cx + Math.cos(a) * (rad + 6), sy = cy + Math.sin(a) * (rad + 6);
+        ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.lineWidth = 2.5; ctx.setLineDash([8, 6]);
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(tx - Math.cos(a) * 12, ty - Math.sin(a) * 12); ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx - Math.cos(a - 0.4) * 16, ty - Math.sin(a - 0.4) * 16); ctx.lineTo(tx - Math.cos(a + 0.4) * 16, ty - Math.sin(a + 0.4) * 16); ctx.closePath(); ctx.fill();
+      }
+    }
+  }
+  function loop(ts) {
+    if (!ST.open) return;
+    const dt = ts - ST.last; ST.last = ts;
+    if (!ST.paused && ST.m) {
+      const s = STEPS[ST.step];
+      ST.elapsed += dt;
+      if (s.play) {
+        ST.acc += dt;
+        if (ST.acc >= TICK) {
+          const next = (ST.i + 1) % ST.m.times.length;
+          if (loaded.has(exTrackUrl(ST.m, ST.id, ST.track, next))) { ST.acc = 0; ST.i = next; draw(); } else ST.acc = TICK;
+        }
+      }
+      $('#stProg').style.width = s.dur ? `${Math.min(100, ST.elapsed / (s.dur * 1000) * 100)}%` : '0%';
+      if (s.dur && ST.elapsed >= s.dur * 1000 && ST.step < STEPS.length - 1) go(ST.step + 1);
+    }
+    requestAnimationFrame(loop);
+  }
+  $('#storyBtn').onclick = () => open().catch(console.error);
+  $('#stExit').onclick = close;
+  $('#stNext').onclick = () => ST.step === STEPS.length - 1 ? close() : go(ST.step + 1);
+  $('#stBack').onclick = () => go(ST.step - 1);
+  $('#stPause').onclick = () => { ST.paused = !ST.paused; $('#stPause').textContent = ST.paused ? 'Resume' : 'Pause'; };
+  document.addEventListener('keydown', ev => {
+    if (!ST.open || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (ev.key === 'Escape') { close(); ev.preventDefault(); }
+    else if (ev.key === 'ArrowRight') { $('#stNext').click(); ev.preventDefault(); }
+    else if (ev.key === 'ArrowLeft') { if (ST.step > 0) go(ST.step - 1); ev.preventDefault(); }
+    else if (ev.key === ' ' && !ev.target.closest('button')) { $('#stPause').click(); ev.preventDefault(); }
+  });
+  window.addEventListener('resize', () => { if (ST.open) draw(); });
+  window.storyIsOpen = () => ST.open;
+  window.storyClose = close;
+  PANES.smooth.__story = ST;
 })();

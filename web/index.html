@@ -178,6 +178,7 @@
       <button role="tab" data-ex="smooth" aria-selected="true">Jumpy or smooth</button>
       <button role="tab" data-ex="spot" aria-selected="false">Spot the AI</button>
     </div>
+    <button id="storyBtn" class="primary" title="A one-minute guided tour of Cyclone Arnab">Watch the story</button>
     <label class="seq" id="exSeqWrap"><span class="muted">Sequence</span>
       <select id="exSeq" aria-label="Sequence for Explore"></select></label>
   </div>
@@ -224,6 +225,38 @@
     </div>
   </div>
 </section>
+
+<!-- Story mode -->
+<div id="story" class="story" role="dialog" aria-label="The story of Cyclone Arnab" hidden>
+  <div class="story-top">
+    <span class="muted" id="stStep"></span>
+    <span class="dots" id="stDots"></span>
+    <button id="stExit">Exit</button>
+  </div>
+  <div class="story-main">
+    <div class="story-stage" id="stStage">
+      <canvas id="stCv"></canvas><canvas class="map" id="stMap"></canvas><canvas class="map" id="stRing"></canvas>
+      <span class="badge" id="stBadge"></span>
+      <div class="bars" id="stBars" hidden></div>
+    </div>
+    <div class="story-time" id="stTime">
+      <div class="scrub" aria-hidden="true">
+        <div class="rail"></div><div class="ticks" id="stTicks"></div><div class="playhead" id="stHead"></div>
+      </div>
+      <div class="scrub-foot"><span id="stClock" class="muted"></span>
+        <span class="legend-inline muted"><i class="dot real"></i> Real satellite picture <i class="dot gen"></i> AI-made picture</span></div>
+    </div>
+    <div class="caption" id="stCaption">
+      <p id="stText"></p>
+      <div class="story-nav">
+        <button id="stBack">Back</button>
+        <button id="stPause">Pause</button>
+        <button id="stNext" class="primary">Next</button>
+      </div>
+      <div class="bar"><div id="stProg"></div></div>
+    </div>
+  </div>
+</div>
 
 <!-- Results -->
 <section id="tab-results" class="tab wide" hidden>
