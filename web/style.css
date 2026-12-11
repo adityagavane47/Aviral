@@ -219,6 +219,7 @@ tr.sel td:first-child { color: var(--accent); }
 .player h2 { font-size: 16px; font-weight: 500; color: var(--text); margin: 0 0 8px; min-height: 2.9em; }
 .pstage { position: relative; background: var(--nodata); border-radius: 4px; overflow: hidden; aspect-ratio: var(--ar, 5 / 3); max-height: max(220px, calc(100vh - 360px)); margin: 0 auto; width: min(100%, calc(max(220px, 100vh - 360px) * var(--arn, 1.667))); }
 .pstage canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pstage canvas.map { position: absolute; inset: 0; pointer-events: none; }
 .pclock { text-align: center; font-size: 22px; font-weight: 600; margin: 8px 0 0; }
 .pcontrols { margin-top: 10px; }
 .pcontrols input[type=range] { flex: 1; min-width: 160px; accent-color: var(--accent); }
@@ -267,6 +268,16 @@ tr.sel td:first-child { color: var(--accent); }
 .bars .row2.ours .fill { background: var(--accent); }
 .bars .row2 span:last-child { text-align: right; }
 
+.cities { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.cities button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: rgba(127, 168, 255, 0.1); }
+.city-main { display: grid; grid-template-columns: minmax(240px, 0.8fr) 1.4fr; gap: 24px; align-items: start; }
+.city-img .pstage { --h: max(200px, calc(100vh - 290px)); max-height: var(--h); width: min(100%, calc(var(--h) * var(--arn, 1))); margin: 0; }
+.city-side .verdict { font-size: 20px; margin-bottom: 14px; }
+.city-side h2 { margin-top: 12px; }
+#cityStrip { display: block; width: 100%; height: 92px; cursor: pointer; }
+#cityKey { display: block; width: 100%; height: 12px; border-radius: 2px; }
+.city-side .key-ticks { position: relative; height: 18px; }
+
 /* results */
 .table-wrap { overflow-x: auto; margin: 12px 0; }
 .verdict { font-size: 17px; line-height: 1.5; margin-bottom: 14px; }
@@ -304,6 +315,8 @@ tr.ours td { background: rgba(255, 255, 255, 0.03); }
   .bottom { grid-template-columns: 1fr; gap: 12px; }
   .players { grid-template-columns: 1fr; }
   .duel { grid-template-columns: 1fr; }
+  .city-main { grid-template-columns: 1fr; }
+  .city-img .pstage { width: 100%; }
   .choice { width: 100%; max-height: none; }
   .pstage { width: 100%; max-height: none; }
   .storm-body { grid-template-columns: 1fr; }

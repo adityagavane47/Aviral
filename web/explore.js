@@ -412,3 +412,138 @@ window.addEventListener('resize', () => { if (E.m && currentTab() === 'explore' 
   window.storyClose = close;
   PANES.smooth.__story = ST;
 })();
+
+/* ---------- 4. Your city ---------- */
+
+(() => {
+  const P = { usesSequence: true };
+  PANES.city = P;
+  const COLD = 233.15;                                     // -40 C: "stormy clouds"
+  const C = { name: null, series: null, frame: 0, px: null, token: 0, times: null };
+  const cv = $('#cityCv'), mark = $('#cityMark'), strip = $('#cityStrip');
+
+  function hasGeo() { return !!(E.m && E.m.has_geo); }
+  function buttons() {
+    const box = $('#cityBtns'); box.replaceChildren();
+    for (const [name] of CITIES) {
+      const spot = E.geo && E.geo.cities.find(c => c.name === name);
+      const b = el('button', { textContent: name, disabled: !spot, title: spot ? '' : 'This city is not in this picture' });
+      b.setAttribute('aria-pressed', String(C.name === name));
+      b.onclick = () => select(name);
+      box.append(b);
+    }
+    const note = $('#cityNote');
+    note.hidden = hasGeo();
+    note.textContent = hasGeo() ? '' : 'This sequence has no latitude and longitude, so cities cannot be placed on it. Choose an INSAT sequence above.';
+    $('#cityBtns').hidden = !hasGeo();
+  }
+  P.load = () => { P.loadedFor = E.id; C.series = null; C.px = null; $('#cityMain').hidden = true; buttons(); };
+  P.geo = () => { buttons(); if (C.name) select(C.name); };
+  P.show = () => { buttons(); if (C.name && E.geo && !C.series) select(C.name); };
+  P.resize = () => { if (C.series) { drawMark(); drawStrip(); } };
+
+  async function select(name) {
+    const spot = E.geo && E.geo.cities.find(c => c.name === name);
+    if (!spot) return;
+    C.name = name; C.px = spot; buttons();
+    const m = E.m, id = E.id, track = exAiTrack(m), token = ++C.token;
+    $('#cityMain').hidden = false;
+    $('#citySentence').textContent = 'Looking at the clouds…';
+    $('#cityStage').style.setProperty('--arn', m.width / m.height); $('#cityStage').style.setProperty('--ar', `${m.width} / ${m.height}`);
+    const all = await Promise.all(m.tracks[track].files.map((_, i) => loadVals(exTrackUrl(m, id, track, i))));
+    if (token !== C.token || E.id !== id) return;
+    // mean of the 3x3 pixels around the city (kelvin); pixels with no data are left out
+    const cx = Math.round(spot.x), cy = Math.round(spot.y);
+    C.series = all.map(vals => {
+      let sum = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const x = cx + dx, y = cy + dy;
+        if (x < 0 || y < 0 || x >= m.width || y >= m.height) continue;
+        const v = vals[y * m.width + x];
+        if (v > 0) { sum += m.bt_min + (v - 1) / 254 * (m.bt_max - m.bt_min); n++; }
+      }
+      return n ? sum / n : null;
+    });
+    const cold = C.series.map((k, i) => [k, i]).filter(([k]) => k != null).sort((a, b) => a[0] - b[0])[0];
+    C.frame = cold && cold[0] < COLD ? cold[1] : 0;          // start on the stormiest moment
+    $('#citySentence').textContent = sentence(name);
+    drawKey(); await showFrame(C.frame);
+  }
+  const noZone = t => t.replace(' IST', '');
+  function sentence(name) {
+    const m = E.m, runs = [];
+    let start = null;
+    C.series.forEach((k, i) => {
+      const on = k != null && k < COLD;
+      if (on && start == null) start = i;
+      if ((!on || i === C.series.length - 1) && start != null) { runs.push([start, on ? i : i - 1]); start = null; }
+    });
+    if (!runs.length) return `No stormy clouds passed over ${name} in this period.`;
+    const txt = runs.map(([a, b]) => a === b ? `at ${istText(m.times[a])}` : `from ${noZone(istText(m.times[a]))} to ${istText(m.times[b])}`);
+    return `Stormy clouds (colder than -40 °C) were over ${name} ${txt.join(' and ')}.`;
+  }
+  async function showFrame(i) {
+    const m = E.m, track = exAiTrack(m), token = ++C.token;
+    C.frame = i;
+    const vals = await loadVals(exTrackUrl(m, E.id, track, i));
+    if (token !== C.token) return;
+    exPaint(cv, vals, getLut('colour', m), m);
+    const ai = isAiMade(m, i);
+    setBadge($('#cityBadge'), ai ? 'AI-made picture' : 'Real satellite picture', ai);
+    drawMark(); drawStrip();
+    const k = C.series[i];
+    $('#cityNow').textContent = `${istText(m.times[i])}: ${k == null ? 'no data' : `${(k - 273.15).toFixed(0).replace('-', '−')} °C over ${C.name}`}. ${ai ? 'This picture was made by AI.' : 'This is a real satellite picture.'}`;
+  }
+  function drawMark() {
+    const m = E.m, ctx = mark.getContext('2d'), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    mark.width = Math.round(r.width * dpr); mark.height = Math.round(r.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, r.width, r.height);
+    if (!C.px || !r.width) return;
+    const sc = Math.min(r.width / m.width, r.height / m.height), ox = (r.width - m.width * sc) / 2, oy = (r.height - m.height * sc) / 2;
+    const x = ox + (C.px.x + 0.5) * sc, y = oy + (C.px.y + 0.5) * sc;
+    ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 12, 0, 7); ctx.stroke();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(4,7,13,0.9)'; ctx.beginPath(); ctx.arc(x, y, 14.5, 0, 7); ctx.stroke();
+    ctx.font = '600 15px system-ui, sans-serif'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(4,7,13,0.85)'; ctx.fillStyle = '#fff'; ctx.lineJoin = 'round';
+    const tx = x + 20 + ctx.measureText(C.name).width > r.width ? x - 20 - ctx.measureText(C.name).width : x + 20;
+    ctx.strokeText(C.name, tx, y + 5); ctx.fillText(C.name, tx, y + 5);
+  }
+  // one coloured cell per picture, same infrared colours as everywhere else; filled dot = real, hollow dot = AI-made
+  function drawStrip() {
+    if (!C.series) return;
+    const m = E.m, n = C.series.length, r = strip.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, W = r.width, H = 92;
+    strip.width = Math.round(W * dpr); strip.height = Math.round(H * dpr);
+    const ctx = strip.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const cw = W / n, top = 2, ch = 38;
+    C.series.forEach((k, i) => {
+      const c = k == null ? NODATA : colourAt(k, 'colour');
+      ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; ctx.fillRect(i * cw, top, Math.ceil(cw), ch);
+    });
+    ctx.lineWidth = 2; ctx.strokeStyle = '#7fa8ff'; ctx.strokeRect(C.frame * cw + 1, top + 1, cw - 2, ch - 2);
+    ctx.lineWidth = 2; ctx.strokeStyle = '#aab6cc'; ctx.fillStyle = '#aab6cc';
+    for (let i = 0; i < n; i++) {
+      const x = (i + 0.5) * cw, y = top + ch + 12;
+      ctx.beginPath(); ctx.arc(x, y, Math.min(4, cw / 3), 0, 7);
+      if (m.kinds[i] === 'observed') ctx.fill(); else ctx.stroke();
+    }
+    ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = '#8493ab'; ctx.textBaseline = 'top';
+    const every = Math.max(1, Math.ceil(92 / cw));
+    for (let i = 0; i < n; i += every) {
+      const t = istText(m.times[i]), w = ctx.measureText(t).width, x = Math.min(W - w, Math.max(0, (i + 0.5) * cw - w / 2));
+      ctx.fillText(t, x, top + ch + 26);
+    }
+    ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#8493ab';
+    ctx.fillText('● real satellite picture   ○ AI-made picture', 0, H - 2);
+  }
+  function drawKey() {
+    const m = E.m, c = $('#cityKey'), ctx = c.getContext('2d'), img = ctx.createImageData(c.width, 1), px = new Uint32Array(img.data.buffer);
+    for (let x = 0; x < c.width; x++) px[x] = pack(colourAt(m.bt_min + (x + 0.5) / c.width * (m.bt_max - m.bt_min), 'colour'));
+    ctx.putImageData(img, 0, 0);
+    const lo = m.bt_min - K0, hi = m.bt_max - K0, box = $('#cityKeyTicks');
+    box.replaceChildren(...[-80, -60, -40, -20, 0, 20, 40].map(t => el('span', { textContent: minus(String(t)), style: `left:${(t - lo) / (hi - lo) * 100}%` })));
+  }
+  strip.addEventListener('click', ev => {
+    if (!C.series) return;
+    const r = strip.getBoundingClientRect();
+    showFrame(Math.min(C.series.length - 1, Math.max(0, Math.floor((ev.clientX - r.left) / r.width * C.series.length))));
+  });
+})();

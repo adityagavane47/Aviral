@@ -177,6 +177,7 @@
     <div class="seg" id="exSeg" role="tablist" aria-label="Explore">
       <button role="tab" data-ex="smooth" aria-selected="true">Jumpy or smooth</button>
       <button role="tab" data-ex="spot" aria-selected="false">Spot the AI</button>
+      <button role="tab" data-ex="city" aria-selected="false">Your city</button>
     </div>
     <button id="storyBtn" class="primary" title="A one-minute guided tour of Cyclone Arnab">Watch the story</button>
     <label class="seq" id="exSeqWrap"><span class="muted">Sequence</span>
@@ -222,6 +223,26 @@
       <p class="verdict" id="spotScore"></p>
       <p class="muted">If it's hard to tell, the AI is doing its job.</p>
       <p><button id="spotAgain" class="primary">Play again</button></p>
+    </div>
+  </div>
+
+  <div id="ex-city" class="ex-pane" hidden>
+    <p class="intro">Pick a city to see what the clouds over it were doing during the storm.</p>
+    <div class="cities" id="cityBtns" role="group" aria-label="City"></div>
+    <p id="cityNote" class="muted" hidden></p>
+    <div class="city-main" id="cityMain" hidden>
+      <div class="city-img">
+        <div class="pstage" id="cityStage"><canvas id="cityCv"></canvas><canvas class="map" id="cityMark"></canvas><span class="badge" id="cityBadge"></span></div>
+      </div>
+      <div class="city-side">
+        <p class="verdict" id="citySentence"></p>
+        <h2 id="cityHead">Cloud-top temperature over the city (times in IST)</h2>
+        <canvas id="cityStrip" aria-label="Cloud-top temperature over time"></canvas>
+        <p class="muted" id="cityNow"></p>
+        <h2>Temperature (°C)</h2>
+        <canvas id="cityKey" width="512" height="1"></canvas>
+        <div class="key-ticks" id="cityKeyTicks"></div>
+      </div>
     </div>
   </div>
 </section>
